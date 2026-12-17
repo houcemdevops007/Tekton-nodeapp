@@ -1,0 +1,32 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: nodeapp-verify
+spec:
+  description: Appelle l'application déployée via son Service et vérifie la réponse.
+  params:
+    - name: app-name
+      type: string
+    - name: texte-attendu
+      type: string
+      default: Hello
+  steps:
+    - name: appeler
+      image: registry.access.redhat.com/ubi9/ubi-minimal
+      script: |
+        #!/usr/bin/env bash
+        set -uo pipefail
+        URL="http://$(params.app-name):3000/"
+        for i in {1..10}; do
+          if REPONSE=$(curl -sf "$URL"); then
+            echo "Réponse : $REPONSE"
+            if echo "$REPONSE" | grep -q "$(params.texte-attendu)"; then
+              echo "== Vérification OK"
+              exit 0
+            fi
+          fi
+          echo "Tentative $i/10…"
+          sleep 3
+        done
+        echo "== ÉCHEC : l'application ne répond pas correctement"
+        exit 1

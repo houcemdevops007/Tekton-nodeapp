@@ -1,0 +1,88 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: nodeapp-ci-cd
+spec:
+  params:
+    - name: git-url
+      type: string
+      default: https://github.com/houcemdevops007/nodeapp.git
+    - name: git-revision
+      type: string
+      default: main
+    - name: image
+      type: string
+      default: image-registry.openshift-image-registry.svc:5000/tp-etudiantXX/nodeapp
+    - name: app-name
+      type: string
+      default: nodeapp
+  workspaces:
+    - name: source
+
+  tasks:
+    # 1. Récupérer le code
+    - name: cloner
+      taskRef:
+        resolver: cluster
+        params:
+          - { name: kind, value: task }
+          - { name: name, value: git-clone }
+          - { name: namespace, value: openshift-pipelines }
+      params:
+        - name: URL
+          value: $(params.git-url)
+        - name: REVISION
+          value: $(params.git-revision)
+      workspaces:
+        - name: output
+          workspace: source
+
+    # 2. Tester
+    - name: tester
+      runAfter: [cloner]
+      taskRef:
+        name: nodeapp-tests
+      workspaces:
+        - name: source
+          workspace: source
+
+    # 3. Construire et pousser l'image, taguée avec le SHA du commit
+    - name: construire
+      runAfter: [tester]
+      taskRef:
+        resolver: cluster
+        params:
+          - { name: kind, value: task }
+          - { name: name, value: buildah }
+          - { name: namespace, value: openshift-pipelines }
+      params:
+        - name: IMAGE
+          value: $(params.image):$(tasks.cloner.results.COMMIT)
+      workspaces:
+        - name: source
+          workspace: source
+
+    # 4. Déployer l'image exacte qui vient d'être construite (digest)
+    - name: deployer
+      taskRef:
+        name: nodeapp-deploy
+      params:
+        - name: app-name
+          value: $(params.app-name)
+        - name: image
+          value: $(params.image)@$(tasks.construire.results.IMAGE_DIGEST)
+
+    # 5. Vérifier l'application déployée
+    - name: verifier
+      runAfter: [deployer]
+      taskRef:
+        name: nodeapp-verify
+      params:
+        - name: app-name
+          value: $(params.app-name)
+
+  results:
+    - name: url
+      value: $(tasks.deployer.results.url)
+    - name: commit
+      value: $(tasks.cloner.results.COMMIT)

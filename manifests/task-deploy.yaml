@@ -1,0 +1,85 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: nodeapp-deploy
+spec:
+  description: Crée ou met à jour Deployment, Service et Route, puis attend le rollout.
+  params:
+    - name: app-name
+      type: string
+    - name: image
+      type: string
+      description: Image complète, de préférence par digest (…@sha256:…)
+  results:
+    - name: url
+      description: URL publique de l'application
+  steps:
+    - name: deployer
+      image: image-registry.openshift-image-registry.svc:5000/openshift/cli:latest
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        APP="$(params.app-name)"
+        IMAGE="$(params.image)"
+        echo "== Déploiement de $APP avec l'image :"
+        echo "   $IMAGE"
+
+        cat <<EOF | oc apply -f -
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: ${APP}
+          labels: { app: ${APP} }
+        spec:
+          replicas: 2
+          selector:
+            matchLabels: { app: ${APP} }
+          template:
+            metadata:
+              labels: { app: ${APP} }
+            spec:
+              containers:
+                - name: ${APP}
+                  image: ${IMAGE}
+                  ports:
+                    - containerPort: 3000
+                  env:
+                    - name: HOME
+                      value: /tmp
+                  readinessProbe:
+                    httpGet: { path: /, port: 3000 }
+                    periodSeconds: 5
+                  resources:
+                    requests: { cpu: 50m, memory: 96Mi }
+                    limits:   { cpu: 300m, memory: 256Mi }
+        ---
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: ${APP}
+          labels: { app: ${APP} }
+        spec:
+          selector: { app: ${APP} }
+          ports:
+            - port: 3000
+              targetPort: 3000
+        ---
+        apiVersion: route.openshift.io/v1
+        kind: Route
+        metadata:
+          name: ${APP}
+          labels: { app: ${APP} }
+        spec:
+          to: { kind: Service, name: ${APP} }
+          port: { targetPort: 3000 }
+          tls:
+            termination: edge
+            insecureEdgeTerminationPolicy: Redirect
+        EOF
+
+        echo "== Attente du rollout"
+        oc rollout status deploy/${APP} --timeout=180s
+
+        URL="https://$(oc get route ${APP} -o jsonpath='{.spec.host}')"
+        echo "== Application disponible sur : $URL"
+        echo -n "$URL" > $(results.url.path)

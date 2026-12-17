@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TP OKD — Déployer nodeapp avec Tekton</title>
+<style>
+  :root{
+    --bg:#0f1720; --panel:#16212d; --panel2:#1c2a39; --text:#e6edf3; --muted:#9fb0c2;
+    --accent:#e8453c; --accent2:#3fb6ff; --ok:#3fcf8e; --warn:#ffb547; --code:#0b1118; --border:#2a3b4d;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
+  header{background:linear-gradient(120deg,#1b0f12 0%,#2a1215 40%,#16212d 100%);border-bottom:3px solid var(--accent);padding:36px 24px}
+  header .wrap{max-width:1200px;margin:auto}
+  header h1{margin:0 0 6px;font-size:2rem}
+  header p{margin:0;color:var(--muted)}
+  .badges span{display:inline-block;margin:12px 8px 0 0;padding:3px 10px;border-radius:999px;font-size:.8rem;background:var(--panel2);border:1px solid var(--border)}
+  .layout{max-width:1200px;margin:auto;display:grid;grid-template-columns:260px 1fr;gap:28px;padding:24px}
+  nav{position:sticky;top:16px;align-self:start;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:16px;max-height:calc(100vh - 32px);overflow:auto}
+  nav h3{margin:0 0 8px;font-size:.85rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+  nav a{display:block;color:var(--text);text-decoration:none;font-size:.88rem;padding:4px 6px;border-radius:5px}
+  nav a:hover{background:var(--panel2)}
+  nav a.sub{padding-left:18px;color:var(--muted)}
+  .student{background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:14px}
+  .student label{font-size:.8rem;color:var(--muted);display:block;margin-bottom:4px}
+  .student input{width:100%;padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--code);color:var(--text);font-size:1rem}
+  main section{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:24px 28px;margin-bottom:24px}
+  h2{margin-top:0;border-bottom:1px solid var(--border);padding-bottom:8px}
+  h2 .tag{font-size:.75rem;vertical-align:middle;padding:2px 8px;border-radius:6px;margin-left:8px}
+  .tag.console{background:#3fb6ff22;color:var(--accent2);border:1px solid var(--accent2)}
+  .tag.yaml{background:#e8453c22;color:#ff7a72;border:1px solid var(--accent)}
+  .tag.bonus{background:#ffb54722;color:var(--warn);border:1px solid var(--warn)}
+  h3{color:#ffd2cf;margin-top:28px}
+  .step{border-left:3px solid var(--accent2);padding:4px 0 4px 16px;margin:18px 0}
+  .step .num{display:inline-block;background:var(--accent2);color:#06121d;font-weight:700;border-radius:6px;padding:0 8px;margin-right:6px}
+  ol.clicks li{margin:4px 0}
+  .ui{background:#2b3f55;border:1px solid #3e5875;border-radius:4px;padding:0 6px;font-size:.9em;white-space:nowrap}
+  code{font-family:"JetBrains Mono","Fira Code",Consolas,monospace;font-size:.88em;background:var(--code);padding:1px 5px;border-radius:4px;color:#ffd2cf}
+  .codebox{position:relative;margin:12px 0}
+  .codebox .lbl{position:absolute;top:0;left:0;font-size:.7rem;background:var(--border);color:var(--muted);padding:2px 8px;border-radius:8px 0 8px 0}
+  pre{background:var(--code);border:1px solid var(--border);border-radius:8px;padding:28px 16px 14px;overflow:auto;margin:0}
+  pre code{background:none;padding:0;color:#d7e3ee;font-size:.85rem}
+  .copy{position:absolute;top:6px;right:6px;background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:6px;font-size:.75rem;padding:3px 10px;cursor:pointer}
+  .copy:hover{border-color:var(--accent2)}
+  .note,.warn,.check,.info{border-radius:8px;padding:12px 16px;margin:14px 0;font-size:.93rem}
+  .note{background:#3fb6ff14;border:1px solid #3fb6ff55}
+  .warn{background:#ffb54714;border:1px solid #ffb54766}
+  .check{background:#3fcf8e14;border:1px solid #3fcf8e66}
+  .info{background:#e8453c12;border:1px solid #e8453c55}
+  .note b:first-child,.warn b:first-child,.check b:first-child,.info b:first-child{display:block;margin-bottom:4px}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:.9rem}
+  th,td{border:1px solid var(--border);padding:8px 10px;text-align:left;vertical-align:top}
+  th{background:var(--panel2)}
+  .flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:16px 0}
+  .flow div{background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:8px 12px;font-size:.88rem}
+  .flow span{color:var(--accent)}
+  details{background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:8px 14px;margin:10px 0}
+  summary{cursor:pointer;font-weight:600}
+  footer{text-align:center;color:var(--muted);padding:24px;font-size:.85rem}
+  @media(max-width:900px){.layout{grid-template-columns:1fr}nav{position:static;max-height:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>TP OKD — Déployer <code>nodeapp</code> avec un pipeline Tekton</h1>
+    <p>Du dépôt GitHub jusqu'à l'application en ligne : clone, tests, construction de l'image, déploiement et vérification, étape par étape</p>
+    <div class="badges">
+      <span>⏱ 2 h 30 environ</span><span>🎯 Niveau intermédiaire</span><span>☸ OKD 4.x + OpenShift Pipelines</span><span>🔁 CI/CD</span>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+<nav>
+  <div class="student">
+    <label for="num">Ton numéro de candidat (ex. 07)</label>
+    <input id="num" type="text" maxlength="2" placeholder="XX">
+  </div>
+  <h3>Sommaire</h3>
+  <a href="#objectifs">0. Objectifs & prérequis</a>
+  <a href="#prep">⚙ Préparation formateur</a>
+  <a href="#archi">1. Le pipeline qu'on va construire</a>
+  <a href="#e1">Étape 1 — Découvrir l'application</a>
+  <a href="#e2">Étape 2 — Les tâches du catalogue</a>
+  <a href="#e3">Étape 3 — Écrire nos 3 tâches</a>
+  <a href="#e4">Étape 4 — Assembler le Pipeline</a>
+  <a href="#e5">Étape 5 — Lancer et suivre</a>
+  <a href="#e6">Étape 6 — Vérifier le déploiement</a>
+  <a href="#e7">Étape 7 — Relancer depuis la console</a>
+  <a href="#e8">Étape 8 — Livrer une nouvelle version</a>
+  <a href="#depannage">Dépannage</a>
+  <a href="#quiz">Questions de contrôle</a>
+  <a href="#nettoyage">Nettoyage</a>
+</nav>
+
+<main>
+
+<!-- ================= 0 ================= -->
+<section id="objectifs">
+  <h2>0. Objectifs & prérequis</h2>
+  <p>À la fin de ce TP, tu sais :</p>
+  <ul>
+    <li>construire un pipeline CI/CD complet avec Tekton : <b>clone → tests → build → déploiement → vérification</b> ;</li>
+    <li>réutiliser les tâches fournies par OpenShift Pipelines (<code>git-clone</code>, <code>buildah</code>) avec le <b>cluster resolver</b> ;</li>
+    <li>écrire tes propres tâches (tests Node.js, déploiement avec <code>oc</code>, test de l'appli déployée) ;</li>
+    <li>partager le code entre les tâches avec un <b>workspace</b> sur un volume persistant ;</li>
+    <li>passer le <b>digest</b> de l'image construite à l'étape de déploiement grâce aux <b>results</b>.</li>
+  </ul>
+  <table>
+    <tr><th>Élément</th><th>Valeur</th></tr>
+    <tr><td>Projet</td><td><code>tp-etudiantXX</code></td></tr>
+    <tr><td>Application</td><td><code>https://github.com/houcemdevops007/nodeapp.git</code> (branche <code>main</code>)</td></tr>
+    <tr><td>Image construite</td><td><code>image-registry.openshift-image-registry.svc:5000/tp-etudiantXX/nodeapp</code> (registre interne)</td></tr>
+    <tr><td>Prérequis</td><td>TP « Initiation Tekton » fait (Task, Pipeline, params, results)</td></tr>
+  </table>
+  <div class="codebox"><span class="lbl">bash</span><button class="copy">Copier</button><pre><code>oc project tp-etudiantXX
+mkdir -p ~/tp-tekton-nodeapp &amp;&amp; cd ~/tp-tekton-nodeapp
+oc get sa pipeline          # ServiceAccount créé par OpenShift Pipelines dans chaque projet</code></pre></div>
+</section>
+
+<!-- ================= PREP ================= -->
+<section id="prep">
+  <h2>⚙ Préparation formateur <span class="tag bonus">CLUSTER-ADMIN</span></h2>
+  <details><summary>📜 Vérifications avant la séance</summary>
+  <div class="codebox"><span class="lbl">bash — cluster-admin</span><button class="copy">Copier</button><pre><code># 1. OpenShift Pipelines installé et prêt
+oc get tektonconfig
+
+# 2. Les tâches fournies existent dans openshift-pipelines
+oc get tasks -n openshift-pipelines | grep -E "^(git-clone|buildah) "
+
+# 3. Une StorageClass par défaut (pour les volumes des workspaces)
+oc get storageclass          # une ligne avec "(default)"
+
+# 4. L'image oc utilisée par la tâche de déploiement
+oc get istag cli:latest -n openshift
+
+# 5. Le SA "pipeline" a bien les droits d'édition dans un projet candidat
+oc get rolebinding -n tp-etudiant01 | grep pipeline</code></pre></div>
+  <table>
+    <tr><th>Si…</th><th>Alors…</th></tr>
+    <tr><td>les tâches ne sont pas dans <code>openshift-pipelines</code> (version ancienne)</td><td>elles existent en <code>ClusterTask</code> : <code>oc get clustertasks</code>. Dans le Pipeline, remplacer le bloc <code>resolver: cluster</code> par <code>taskRef: { kind: ClusterTask, name: git-clone }</code> (idem buildah).</td></tr>
+    <tr><td>pas de StorageClass par défaut</td><td>créer un PVC <code>nodeapp-source</code> (1 Gi, RWO) par projet et utiliser <code>persistentVolumeClaim: { claimName: nodeapp-source }</code> dans le PipelineRun.</td></tr>
+    <tr><td>pas d'istag <code>openshift/cli</code></td><td>utiliser <code>quay.io/openshift/origin-cli:latest</code> dans la tâche de déploiement.</td></tr>
+    <tr><td>le cluster atteint la limite de téléchargements de Docker Hub</td><td>le <code>FROM node:18</code> du Dockerfile échouera au build : prévoir un miroir, ou faire changer l'image de base dans un fork (étape 8).</td></tr>
+  </table>
+  <p>Les nœuds doivent avoir accès à Internet (GitHub, registre npm, Docker Hub).</p>
+  </details>
+</section>
+
+<!-- ================= 1 ================= -->
+<section id="archi">
+  <h2>1. Le pipeline qu'on va construire</h2>
+  <div class="flow">
+    <div>📥 <b>cloner</b><br><small>git-clone<br>(catalogue)</small></div><span>➜</span>
+    <div>🧪 <b>tester</b><br><small>npm install<br>+ test HTTP</small></div><span>➜</span>
+    <div>🏗 <b>construire</b><br><small>buildah<br>(catalogue)</small></div><span>➜</span>
+    <div>🚀 <b>deployer</b><br><small>oc apply<br>+ rollout</small></div><span>➜</span>
+    <div>✅ <b>verifier</b><br><small>curl sur<br>le Service</small></div>
+  </div>
+  <table>
+    <tr><th>Tâche</th><th>Origine</th><th>Ce qu'elle fait</th><th>Entrées / sorties</th></tr>
+    <tr><td><code>cloner</code></td><td>catalogue OpenShift Pipelines</td><td>clone le dépôt dans le workspace</td><td>sortie : <code>COMMIT</code> (SHA du commit)</td></tr>
+    <tr><td><code>tester</code></td><td>écrite par toi</td><td>installe les dépendances, démarre l'appli et vérifie qu'elle répond</td><td>lit le workspace</td></tr>
+    <tr><td><code>construire</code></td><td>catalogue OpenShift Pipelines</td><td>construit l'image avec le Dockerfile et la pousse dans le registre interne</td><td>sortie : <code>IMAGE_DIGEST</code></td></tr>
+    <tr><td><code>deployer</code></td><td>écrite par toi</td><td>crée ou met à jour Deployment, Service, Route avec l'image par <b>digest</b></td><td>entrée : le digest</td></tr>
+    <tr><td><code>verifier</code></td><td>écrite par toi</td><td>appelle l'appli déployée et contrôle la réponse</td><td>—</td></tr>
+  </table>
+  <div class="info"><b>🔎 Trois idées importantes</b>
+    • <b>Workspace sur PVC</b> : chaque tâche tourne dans son propre pod. Pour que <code>tester</code> et <code>construire</code> voient le code cloné par <code>cloner</code>, on le place sur un <b>volume persistant</b> partagé, créé automatiquement pour chaque PipelineRun (<code>volumeClaimTemplate</code>).<br>
+    • <b>Tag et digest</b> : l'image est taguée avec le SHA du commit (traçabilité), et déployée par son <b>digest</b> <code>@sha256:…</code> (on déploie exactement l'image qui vient d'être construite, jamais une autre).<br>
+    • <b>ServiceAccount <code>pipeline</code></b> : les pods du pipeline tournent avec lui. Il a le droit de pousser dans le registre interne du projet et de modifier les objets du projet.
+  </div>
+</section>
+
+<!-- ================= ETAPE 1 ================= -->
+<section id="e1">
+  <h2>Étape 1 — Découvrir l'application</h2>
+  <div class="codebox"><span class="lbl">bash</span><button class="copy">Copier</button><pre><code>git clone https://github.com/houcemdevops007/nodeapp.git
+cd nodeapp &amp;&amp; ls
+cat package.json app.js Dockerfile
+cd ..</code></pre></div>
+  <table>
+    <tr><th>Fichier</th><th>À retenir</th></tr>
+    <tr><td><code>app.js</code></td><td>serveur <b>Express</b> qui répond <code>Hello Devops from MyProject…</code> sur <code>/</code>, port <code>PORT</code> ou <b>3000</b></td></tr>
+    <tr><td><code>package.json</code></td><td>une seule dépendance (<code>express</code>), démarrage avec <code>npm start</code></td></tr>
+    <tr><td><code>Dockerfile</code></td><td>image de base <code>node:18</code>, <code>npm install</code>, port 3000, <code>CMD npm start</code></td></tr>
+  </table>
+  <div class="warn"><b>⚠ Point d'attention OKD</b>Sur OKD, le conteneur tournera avec un <b>UID aléatoire</b> (SCC <code>restricted-v2</code>), sans dossier personnel inscriptible : <code>npm</code> essaie d'écrire dans <code>$HOME/.npm</code> et peut échouer. On le règlera dans le Deployment avec la variable <code>HOME=/tmp</code>. (Voir le TP SCC.)</div>
+</section>
+
+<!-- ================= ETAPE 2 ================= -->
+<section id="e2">
+  <h2>Étape 2 — Les tâches du catalogue</h2>
+  <p>OpenShift Pipelines fournit des tâches prêtes à l'emploi dans le namespace <code>openshift-pipelines</code>. On ne les copie pas : on les <b>référence</b> avec le <b>cluster resolver</b>.</p>
+  <div class="codebox"><span class="lbl">bash</span><button class="copy">Copier</button><pre><code>oc get tasks -n openshift-pipelines
+
+# Paramètres, workspaces et résultats des deux tâches qu'on va utiliser
+tkn task describe git-clone -n openshift-pipelines
+tkn task describe buildah   -n openshift-pipelines</code></pre></div>
+  <p>Repère dans la sortie :</p>
+  <table>
+    <tr><th>Tâche</th><th>Paramètres utilisés</th><th>Workspace</th><th>Résultat utilisé</th></tr>
+    <tr><td><code>git-clone</code></td><td><code>URL</code>, <code>REVISION</code></td><td><code>output</code></td><td><code>COMMIT</code></td></tr>
+    <tr><td><code>buildah</code></td><td><code>IMAGE</code> (et <code>DOCKERFILE</code>, <code>CONTEXT</code> par défaut <code>./Dockerfile</code> et <code>.</code>)</td><td><code>source</code></td><td><code>IMAGE_DIGEST</code></td></tr>
+  </table>
+  <div class="note"><b>💡 Noms différents chez toi ?</b>Selon la version d'OpenShift Pipelines, un nom de paramètre peut changer (ex. en minuscules). Si c'est le cas, adapte le Pipeline de l'étape 4 en recopiant <b>exactement</b> les noms affichés par <code>tkn task describe</code>.</div>
+  <div class="codebox"><span class="lbl">syntaxe — référencer une tâche du catalogue</span><button class="copy">Copier</button><pre><code>taskRef:
+  resolver: cluster
+  params:
+    - name: kind
+      value: task
+    - name: name
+      value: git-clone
+    - name: namespace
+      value: openshift-pipelines</code></pre></div>
+</section>
+
+<!-- ================= ETAPE 3 ================= -->
+<section id="e3">
+  <h2>Étape 3 — Écrire nos 3 tâches <span class="tag yaml">YAML</span></h2>
+
+  <h3>3.1 Tâche <code>nodeapp-tests</code></h3>
+  <div class="codebox"><span class="lbl">task-tests.yaml</span><button class="copy">Copier</button><pre><code>apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: nodeapp-tests
+spec:
+  description: Installe les dépendances, démarre l'appli et vérifie qu'elle répond.
+  workspaces:
+    - name: source
+  steps:
+    - name: installer-et-tester
+      image: registry.access.redhat.com/ubi9/nodejs-20
+      env:
+        - name: HOME
+          value: /tmp
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        # On travaille sur une copie pour ne pas écrire dans le volume partagé
+        cp -r "$(workspaces.source.path)" /tmp/app
+        cd /tmp/app
+        echo "== Node $(node -v) / npm $(npm -v)"
+
+        echo "== Installation des dépendances"
+        npm install --no-audit --no-fund
+
+        echo "== Vérification de la syntaxe"
+        node --check app.js
+
+        echo "== Démarrage de l'application et test HTTP"
+        PORT=3000 node app.js &amp;
+        PID=$!
+        sleep 3
+        node -e "
+          require('http').get('http://localhost:3000/', r =&gt; {
+            let d = '';
+            r.on('data', c =&gt; d += c);
+            r.on('end', () =&gt; {
+              console.log('Code HTTP :', r.statusCode, '- Réponse :', d);
+              process.exit(r.statusCode === 200 &amp;&amp; d.includes('Hello') ? 0 : 1);
+            });
+          }).on('error', e =&gt; { console.error(e.message); process.exit(1); });
+        "
+        kill $PID
+        echo "== Tests OK"</code></pre></div>
+  <details><summary>📖 Explications</summary>
+    <ul>
+      <li><code>$(workspaces.source.path)</code> : chemin où le volume partagé est monté dans le pod (le code cloné).</li>
+      <li>On copie le code dans <code>/tmp/app</code> : la tâche <code>git-clone</code> a écrit les fichiers avec un autre UID, et on évite de polluer le volume avec <code>node_modules</code> (le Dockerfile fera son propre <code>npm install</code>).</li>
+      <li><code>set -euo pipefail</code> : le script s'arrête à la première erreur, et la tâche échoue → le pipeline s'arrête avant le build.</li>
+      <li>Le test HTTP est écrit en Node pour ne dépendre d'aucun autre outil dans l'image.</li>
+    </ul>
+  </details>
+
+  <h3>3.2 Tâche <code>nodeapp-deploy</code></h3>
+  <div class="codebox"><span class="lbl">task-deploy.yaml</span><button class="copy">Copier</button><pre><code>apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: nodeapp-deploy
+spec:
+  description: Crée ou met à jour Deployment, Service et Route, puis attend le rollout.
+  params:
+    - name: app-name
+      type: string
+    - name: image
+      type: string
+      description: Image complète, de préférence par digest (…@sha256:…)
+  results:
+    - name: url
+      description: URL publique de l'application
+  steps:
+    - name: deployer
+      image: image-registry.openshift-image-registry.svc:5000/openshift/cli:latest
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        APP="$(params.app-name)"
+        IMAGE="$(params.image)"
+        echo "== Déploiement de $APP avec l'image :"
+        echo "   $IMAGE"
+
+        cat &lt;&lt;EOF | oc apply -f -
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: ${APP}
+          labels: { app: ${APP} }
+        spec:
+          replicas: 2
+          selector:
+            matchLabels: { app: ${APP} }
+          template:
+            metadata:
+              labels: { app: ${APP} }
+            spec:
+              containers:
+                - name: ${APP}
+                  image: ${IMAGE}
+                  ports:
+                    - containerPort: 3000
+                  env:
+                    - name: HOME
+                      value: /tmp
+                  readinessProbe:
+                    httpGet: { path: /, port: 3000 }
+                    periodSeconds: 5
+                  resources:
+                    requests: { cpu: 50m, memory: 96Mi }
+                    limits:   { cpu: 300m, memory: 256Mi }
+        ---
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: ${APP}
+          labels: { app: ${APP} }
+        spec:
+          selector: { app: ${APP} }
+          ports:
+            - port: 3000
+              targetPort: 3000
+        ---
+        apiVersion: route.openshift.io/v1
+        kind: Route
+        metadata:
+          name: ${APP}
+          labels: { app: ${APP} }
+        spec:
+          to: { kind: Service, name: ${APP} }
+          port: { targetPort: 3000 }
+          tls:
+            termination: edge
+            insecureEdgeTerminationPolicy: Redirect
+        EOF
+
+        echo "== Attente du rollout"
+        oc rollout status deploy/${APP} --timeout=180s
+
+        URL="https://$(oc get route ${APP} -o jsonpath='{.spec.host}')"
+        echo "== Application disponible sur : $URL"
+        echo -n "$URL" &gt; $(results.url.path)</code></pre></div>
+  <details><summary>📖 Explications</summary>
+    <ul>
+      <li><code>oc apply</code> est <b>idempotent</b> : au premier run il crée les objets, aux suivants il ne modifie que l'image. C'est ce qui déclenche une mise à jour progressive.</li>
+      <li>L'image vient de l'ImageStream <code>cli</code> du namespace <code>openshift</code>, lisible par tous les projets.</li>
+      <li><code>oc rollout status</code> fait <b>échouer la tâche</b> si les nouveaux pods ne deviennent jamais prêts : le pipeline est rouge si le déploiement est cassé.</li>
+      <li><code>HOME=/tmp</code> : règle le problème d'<code>npm</code> avec l'UID aléatoire (étape 1).</li>
+    </ul>
+  </details>
+
+  <h3>3.3 Tâche <code>nodeapp-verify</code></h3>
+  <div class="codebox"><span class="lbl">task-verify.yaml</span><button class="copy">Copier</button><pre><code>apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: nodeapp-verify
+spec:
+  description: Appelle l'application déployée via son Service et vérifie la réponse.
+  params:
+    - name: app-name
+      type: string
+    - name: texte-attendu
+      type: string
+      default: Hello
+  steps:
+    - name: appeler
+      image: registry.access.redhat.com/ubi9/ubi-minimal
+      script: |
+        #!/usr/bin/env bash
+        set -uo pipefail
+        URL="http://$(params.app-name):3000/"
+        for i in {1..10}; do
+          if REPONSE=$(curl -sf "$URL"); then
+            echo "Réponse : $REPONSE"
+            if echo "$REPONSE" | grep -q "$(params.texte-attendu)"; then
+              echo "== Vérification OK"
+              exit 0
+            fi
+          fi
+          echo "Tentative $i/10…"
+          sleep 3
+        done
+        echo "== ÉCHEC : l'application ne répond pas correctement"
+        exit 1</code></pre></div>
+
+  <div class="codebox"><span class="lbl">bash</span><button class="copy">Copier</button><pre><code>oc apply -f task-tests.yaml -f task-deploy.yaml -f task-verify.yaml
+oc get tasks</code></pre></div>
+  <div class="check"><b>✅ Vérification</b><code>oc get tasks</code> liste <code>nodeapp-tests</code>, <code>nodeapp-deploy</code> et <code>nodeapp-verify</code>.</div>
+</section>
+
+<!-- ================= ETAPE 4 ================= -->
+<section id="e4">
+  <h2>Étape 4 — Assembler le Pipeline <span class="tag yaml">YAML</span></h2>
+  <div class="codebox"><span class="lbl">pipeline-nodeapp.yaml</span><button class="copy">Copier</button><pre><code>apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: nodeapp-ci-cd
+spec:
+  params:
+    - name: git-url
+      type: string
+      default: https://github.com/houcemdevops007/nodeapp.git
+    - name: git-revision
+      type: string
+      default: main
+    - name: image
+      type: string
+      default: image-registry.openshift-image-registry.svc:5000/tp-etudiantXX/nodeapp
+    - name: app-name
+      type: string
+      default: nodeapp
+  workspaces:
+    - name: source
+
+  tasks:
+    # 1. Récupérer le code
+    - name: cloner
+      taskRef:
+        resolver: cluster
+        params:
+          - { name: kind, value: task }
+          - { name: name, value: git-clone }
+          - { name: namespace, value: openshift-pipelines }
+      params:
+        - name: URL
+          value: $(params.git-url)
+        - name: REVISION
+          value: $(params.git-revision)
+      workspaces:
+        - name: output
+          workspace: source
+
+    # 2. Tester
+    - name: tester
+      runAfter: [cloner]
+      taskRef:
+        name: nodeapp-tests
+      workspaces:
+        - name: source
+          workspace: source
+
+    # 3. Construire et pousser l'image, taguée avec le SHA du commit
+    - name: construire
+      runAfter: [tester]
+      taskRef:
+        resolver: cluster
+        params:
+          - { name: kind, value: task }
+          - { name: name, value: buildah }
+          - { name: namespace, value: openshift-pipelines }
+      params:
+        - name: IMAGE
+          value: $(params.image):$(tasks.cloner.results.COMMIT)
+      workspaces:
+        - name: source
+          workspace: source
+
+    # 4. Déployer l'image exacte qui vient d'être construite (digest)
+    - name: deployer
+      taskRef:
+        name: nodeapp-deploy
+      params:
+        - name: app-name
+          value: $(params.app-name)
+        - name: image
+          value: $(params.image)@$(tasks.construire.results.IMAGE_DIGEST)
+
+    # 5. Vérifier l'application déployée
+    - name: verifier
+      runAfter: [deployer]
+      taskRef:
+        name: nodeapp-verify
+      params:
+        - name: app-name
+          value: $(params.app-name)
+
+  results:
+    - name: url
+      value: $(tasks.deployer.results.url)
+    - name: commit
+      value: $(tasks.cloner.results.COMMIT)</code></pre></div>
+  <div class="codebox"><span class="lbl">bash</span><button class="copy">Copier</button><pre><code>oc apply -f pipeline-nodeapp.yaml
+tkn pipeline describe nodeapp-ci-cd</code></pre></div>
+  <div class="note"><b>💡 L'ordre des tâches</b><code>deployer</code> n'a pas de <code>runAfter</code> : elle attend <code>construire</code> parce qu'elle utilise son résultat <code>IMAGE_DIGEST</code>. Les autres dépendances sont explicites avec <code>runAfter</code>. Les <code>results</code> du Pipeline remontent l'URL et le commit au niveau du PipelineRun.</div>
+</section>
+
+<!-- ================= ETAPE 5 ================= -->
+<section id="e5">
+  <h2>Étape 5 — Lancer et suivre le pipeline</h2>
+  <div class="codebox"><span class="lbl">pipelinerun-nodeapp.yaml</span><button class="copy">Copier</button><pre><code>apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  generateName: nodeapp-run-
+spec:
+  pipelineRef:
+    name: nodeapp-ci-cd
+  taskRunTemplate:
+    serviceAccountName: pipeline
+  workspaces:
+    - name: source
+      volumeClaimTemplate:          # un PVC neuf est créé pour chaque run
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 1Gi</code></pre></div>
+  <div class="codebox"><span class="lbl">bash</span><button class="copy">Copier</button><pre><code>oc create -f pipelinerun-nodeapp.yaml
+tkn pipelinerun logs --last -f</code></pre></div>
+  <p>Pendant l'exécution (3 à 6 minutes), dans un autre terminal :</p>
+  <div class="codebox"><span class="lbl">bash</span><button class="copy">Copier</button><pre><code>tkn pipelinerun describe --last          # état de chaque tâche
+oc get pvc                               # le PVC du workspace créé pour ce run
+oc get pods -w                           # un pod par tâche (Ctrl+C)</code></pre></div>
+  <table>
+    <tr><th>Tâche</th><th>Ce que tu dois voir dans les logs</th></tr>
+    <tr><td><code>cloner</code></td><td>le clone du dépôt et le SHA du commit</td></tr>
+    <tr><td><code>tester</code></td><td><code>Code HTTP : 200 - Réponse : Hello Devops…</code> puis <code>== Tests OK</code></td></tr>
+    <tr><td><code>construire</code></td><td>les étapes du Dockerfile (<code>STEP 1/6: FROM node:18</code>…), puis la poussée vers le registre</td></tr>
+    <tr><td><code>deployer</code></td><td><code>deployment.apps/nodeapp created</code>, <code>successfully rolled out</code>, l'URL</td></tr>
+    <tr><td><code>verifier</code></td><td><code>Réponse : Hello Devops…</code> puis <code>== Vérification OK</code></td></tr>
+  </table>
+  <div class="check"><b>✅ Vérification</b><code>tkn pipelinerun list</code> affiche le run en <code>Succeeded</code>. Ses résultats :
+    <code>oc get pipelinerun $(oc get pr -o name --sort-by=.metadata.creationTimestamp | tail -1 | cut -d/ -f2) -o jsonpath='{range .status.results[*]}{.name}={.value}{"\n"}{end}'</code></div>
+</section>
+
+<!-- ================= ETAPE 6 ================= -->
+<section id="e6">
+  <h2>Étape 6 — Vérifier le déploiement</h2>
+  <div class="codebox"><span class="lbl">bash</span><button class="copy">Copier</button><pre><code># L'application
+oc get deploy,svc,route,pods -l app=nodeapp
+curl -s https://$(oc get route nodeapp -o jsonpath='{.spec.host}')
+
+# L'image dans le registre interne : un ImageStream nodeapp, un tag = SHA du commit
+oc get is nodeapp
+oc get istag | grep nodeapp
+
+# Le Deployment utilise bien un digest, pas un tag
+oc get deploy nodeapp -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
+
+# Sous quelle SCC et quel UID tourne l'appli ?
+oc get pod -l app=nodeapp -o jsonpath='{.items[0].metadata.annotations.openshift\.io/scc}{"\n"}'
+oc exec deploy/nodeapp -- id</code></pre></div>
+  <div class="check"><b>✅ Vérification</b>La route affiche <code>Hello Devops from MyProject V8 Groupe35!!!</code> dans le navigateur, l'image du Deployment se termine par <code>@sha256:…</code>, le tag de l'ImageStream correspond au SHA du commit, et l'appli tourne en <code>restricted-v2</code> avec un UID aléatoire.</div>
+  <details><summary>🔑 Pourquoi l'ImageStream <code>nodeapp</code> existe alors qu'on ne l'a pas créé ?</summary>
+    <p>Pousser une image vers <code>image-registry…:5000/&lt;projet&gt;/&lt;nom&gt;</code> crée automatiquement l'ImageStream <code>&lt;nom&gt;</code> dans le projet. C'est le même registre que celui utilisé par les BuildConfigs.</p>
+  </details>
+</section>
+
+<!-- ================= ETAPE 7 ================= -->
+<section id="e7">
+  <h2>Étape 7 — Relancer depuis la console <span class="tag console">CONSOLE</span></h2>
+  <div class="step"><span class="num">1</span> Perspective <span class="ui">Developer</span> → <span class="ui">Pipelines</span> → <code>nodeapp-ci-cd</code> : observe le graphe des 5 tâches.</div>
+  <div class="step"><span class="num">2</span> <span class="ui">Actions</span> → <span class="ui">Start</span>. Laisse les paramètres par défaut.</div>
+  <div class="step"><span class="num">3</span> Section <span class="ui">Workspaces</span> → <code>source</code> : choisis <span class="ui">VolumeClaimTemplate</span> (taille 1 Gi). C'est l'équivalent du bloc <code>volumeClaimTemplate</code> du YAML.</div>
+  <div class="step"><span class="num">4</span> <span class="ui">Start</span>, puis suis les logs tâche par tâche. Pendant le déploiement, ouvre <span class="ui">Topology</span> : les pods de <code>nodeapp</code> sont remplacés un par un.</div>
+  <div class="check"><b>✅ Question</b>Le deuxième run a-t-il créé un nouveau tag dans l'ImageStream ? Le Deployment a-t-il changé d'image ?</div>
+  <details><summary>🔑 Réponse</summary>
+    <p>Le commit est le même, donc le <b>tag</b> est le même. Si le build donne exactement la même image, le digest ne change pas et <code>oc apply</code> ne modifie rien (pas de rollout). En pratique, buildah produit souvent un digest différent (dates dans l'image) : l'ImageStream garde alors l'historique des digests de ce tag (<code>oc describe is nodeapp</code>), et un nouveau rollout a lieu.</p>
+  </details>
+</section>
+
+<!-- ================= ETAPE 8 ================= -->
+<section id="e8">
+  <h2>Étape 8 — Livrer une nouvelle version <span class="tag bonus">BONUS</span></h2>
+  <p>Pour modifier le code, il te faut ton propre dépôt.</p>
+  <div class="step"><span class="num">1</span> Sur GitHub, fais un <b>fork</b> de <code>houcemdevops007/nodeapp</code> (ou pousse-le dans ton dépôt GitLab <code>repo-dev</code>, en public pour ce TP).</div>
+  <div class="step"><span class="num">2</span> Dans ton fork, change le message de <code>app.js</code>, par exemple <code>Hello Devops from etudiantXX - v2 !</code>, et pousse le commit.</div>
+  <div class="step"><span class="num">3</span> Relance le pipeline sur ton dépôt :
+    <div class="codebox"><span class="lbl">bash</span><button class="copy">Copier</button><pre><code>tkn pipeline start nodeapp-ci-cd \
+  -p git-url=https://github.com/&lt;ton-compte&gt;/nodeapp.git \
+  -p git-revision=main \
+  -w name=source,volumeClaimTemplateFile=&lt;(cat &lt;&lt;'EOF'
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 1Gi } }
+EOF
+) \
+  --use-param-defaults -s pipeline --showlog</code></pre></div>
+    <p>Sans <code>tkn</code> : copie <code>pipelinerun-nodeapp.yaml</code>, ajoute sous <code>spec</code> un bloc <code>params</code> avec <code>git-url</code>, puis <code>oc create -f</code>.</p>
+  </div>
+  <div class="step"><span class="num">4</span> Pendant le déploiement, observe la mise à jour progressive sans coupure :
+    <div class="codebox"><span class="lbl">bash</span><button class="copy">Copier</button><pre><code>while true; do curl -s https://$(oc get route nodeapp -o jsonpath='{.spec.host}'); echo; sleep 1; done</code></pre></div>
+  </div>
+  <div class="check"><b>✅ Vérification</b>Les réponses passent de l'ancien message au nouveau sans erreur, et <code>oc get istag | grep nodeapp</code> montre un deuxième tag (le SHA du nouveau commit).</div>
+  <div class="step"><span class="num">5</span> Casse volontairement l'appli dans ton fork (par exemple, change <code>'Hello Devops…'</code> en <code>'Bonjour…'</code>, sans « Hello ») et relance : la tâche <code>tester</code> échoue, l'image n'est <b>pas construite</b> et la version en production n'est <b>pas touchée</b>. C'est tout l'intérêt d'un pipeline.</div>
+  <div class="note"><b>💡 Pour aller plus loin</b>Avec <b>Tekton Triggers</b> (EventListener, TriggerBinding, TriggerTemplate), le pipeline se lance tout seul à chaque <code>git push</code>, via un webhook GitHub ou GitLab.</div>
+</section>
+
+<!-- ================= DEPANNAGE ================= -->
+<section id="depannage">
+  <h2>Dépannage</h2>
+  <div class="codebox"><span class="lbl">Commandes utiles</span><button class="copy">Copier</button><pre><code>tkn pipelinerun describe --last           # quelle tâche a échoué, et pourquoi
+tkn pipelinerun logs --last               # tous les logs
+tkn taskrun logs &lt;taskrun&gt;                # logs d'une seule tâche
+oc get events --sort-by=.lastTimestamp | tail -20</code></pre></div>
+  <table>
+    <tr><th>Symptôme</th><th>Cause probable</th><th>Solution</th></tr>
+    <tr><td><code>cloner</code> : <code>resolver … task "git-clone" not found</code></td><td>tâches fournies absentes de <code>openshift-pipelines</code></td><td>voir la préparation formateur (ClusterTask)</td></tr>
+    <tr><td>Run bloqué en <code>Pending</code>, PVC en <code>Pending</code></td><td>pas de StorageClass par défaut</td><td><code>oc get pvc</code>, <code>oc describe pvc</code> ; utiliser un PVC existant</td></tr>
+    <tr><td><code>param … not found</code> / <code>missing param</code></td><td>noms de paramètres différents dans ta version des tâches</td><td><code>tkn task describe git-clone -n openshift-pipelines</code> et adapter</td></tr>
+    <tr><td><code>tester</code> : <code>npm ERR! network</code></td><td>pas d'accès au registre npm depuis le cluster</td><td>proxy / miroir npm (<code>NPM_CONFIG_REGISTRY</code>)</td></tr>
+    <tr><td><code>construire</code> : <code>toomanyrequests</code> sur <code>node:18</code></td><td>limite de Docker Hub</td><td>miroir, ou image de base UBI dans un fork</td></tr>
+    <tr><td><code>construire</code> : <code>unauthorized</code> / <code>denied</code> au push</td><td>run lancé sans le SA <code>pipeline</code>, ou mauvais nom de projet dans l'image</td><td>vérifier <code>serviceAccountName: pipeline</code> et le paramètre <code>image</code> (<code>tp-etudiantXX</code>)</td></tr>
+    <tr><td><code>deployer</code> : <code>Forbidden</code></td><td>le SA n'a pas les droits d'édition</td><td><code>oc get rolebinding | grep pipeline</code> ; à défaut <code>oc policy add-role-to-user edit -z pipeline</code></td></tr>
+    <tr><td><code>deployer</code> : rollout en timeout, pods en <code>CrashLoopBackOff</code></td><td>appli qui plante au démarrage (droits, <code>HOME</code>)</td><td><code>oc logs deploy/nodeapp</code></td></tr>
+    <tr><td><code>verifier</code> échoue mais la route marche</td><td>port ou nom du Service différent</td><td>le Service doit s'appeler comme <code>app-name</code>, port 3000</td></tr>
+  </table>
+</section>
+
+<!-- ================= QUIZ ================= -->
+<section id="quiz">
+  <h2>Questions de contrôle</h2>
+  <ol>
+    <li>Pourquoi a-t-on besoin d'un workspace sur PVC dans ce pipeline, alors que dans le TP d'initiation un résultat suffisait ?</li>
+    <li>Quelle est la différence entre référencer <code>git-clone</code> avec le <b>cluster resolver</b> et écrire sa propre tâche de clone ?</li>
+    <li>Pourquoi tague-t-on l'image avec le SHA du commit ? Pourquoi déploie-t-on par digest ?</li>
+    <li>Comment <code>deployer</code> sait-elle qu'elle doit attendre <code>construire</code> ?</li>
+    <li>Que se passe-t-il si la tâche <code>tester</code> échoue ? Et l'application en production ?</li>
+    <li>Pourquoi ajoute-t-on <code>HOME=/tmp</code> au conteneur de l'application ?</li>
+    <li>Avec quel ServiceAccount tournent les tâches, et pourquoi celui-là ?</li>
+  </ol>
+  <details><summary>🔑 Éléments de réponse (formateur)</summary>
+    <ol>
+      <li>Ici il faut partager des <b>fichiers</b> (tout le code source) entre plusieurs pods ; un résultat ne transporte qu'une courte valeur.</li>
+      <li>Le resolver réutilise une tâche maintenue et mise à jour avec OpenShift Pipelines, sans la copier dans chaque projet. Écrire la sienne donne le contrôle total, mais il faut la maintenir.</li>
+      <li>Le SHA permet de savoir quel code est dans quelle image (traçabilité, retour arrière). Le digest garantit qu'on déploie exactement l'image construite : un tag peut être déplacé, un digest non.</li>
+      <li>Elle utilise <code>$(tasks.construire.results.IMAGE_DIGEST)</code> : Tekton en déduit la dépendance.</li>
+      <li>Le pipeline s'arrête : pas de build, pas de déploiement. La version en production reste celle d'avant.</li>
+      <li>Le conteneur tourne avec un UID aléatoire sans dossier personnel inscriptible ; <code>npm</code> a besoin d'écrire dans <code>$HOME</code>.</li>
+      <li><code>pipeline</code> : créé par OpenShift Pipelines dans chaque projet, il peut pousser dans le registre interne et modifier les objets du projet, et a une SCC adaptée à buildah.</li>
+    </ol>
+  </details>
+</section>
+
+<!-- ================= NETTOYAGE ================= -->
+<section id="nettoyage">
+  <h2>Nettoyage</h2>
+  <div class="codebox"><span class="lbl">bash</span><button class="copy">Copier</button><pre><code># Les runs (et leurs PVC créés par volumeClaimTemplate)
+oc delete pipelinerun -l tekton.dev/pipeline=nodeapp-ci-cd
+oc get pvc
+
+# Le pipeline et les tâches
+oc delete pipeline nodeapp-ci-cd
+oc delete task nodeapp-tests nodeapp-deploy nodeapp-verify
+
+# L'application et son image
+oc delete deploy,svc,route -l app=nodeapp
+oc delete is nodeapp</code></pre></div>
+</section>
+
+</main>
+</div>
+
+<footer>Khlifi Houcem / Lead DevSecOps &amp; Cloud — TP OKD Tekton : déploiement de nodeapp</footer>
+<script>
+  // Remplacement du numéro de candidat dans les blocs de code et le texte
+  const targets = document.querySelectorAll('code');
+  targets.forEach(c => c.dataset.orig = c.innerHTML);
+  const input = document.getElementById('num');
+  function apply(v){
+    targets.forEach(c => {
+      c.innerHTML = v ? c.dataset.orig.replace(/etudiantXX/g, 'etudiant' + v) : c.dataset.orig;
+    });
+  }
+  try { const saved = localStorage.getItem('tp-tknapp-num'); if (saved){ input.value = saved; apply(saved); } } catch(e){}
+  input.addEventListener('input', e => {
+    const v = e.target.value.replace(/\D/g,'').slice(0,2);
+    e.target.value = v;
+    apply(v.length === 2 ? v : '');
+    try { localStorage.setItem('tp-tknapp-num', v); } catch(err){}
+  });
+  // Boutons copier
+  document.querySelectorAll('.copy').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const txt = btn.parentElement.querySelector('pre code').innerText;
+      navigator.clipboard.writeText(txt).then(() => {
+        btn.textContent = 'Copié ✓';
+        setTimeout(() => btn.textContent = 'Copier', 1500);
+      });
+    });
+  });
+</script>
+</body></html>
