@@ -10,9 +10,6 @@ spec:
     - name: git-revision
       type: string
       default: main
-    - name: image
-      type: string
-      default: image-registry.openshift-image-registry.svc:5000/tp-etudiantXX/nodeapp
     - name: app-name
       type: string
       default: nodeapp
@@ -23,15 +20,11 @@ spec:
     # 1. Récupérer le code
     - name: cloner
       taskRef:
-        resolver: cluster
-        params:
-          - { name: kind, value: task }
-          - { name: name, value: git-clone }
-          - { name: namespace, value: openshift-pipelines }
+        name: nodeapp-git-clone
       params:
-        - name: URL
+        - name: url
           value: $(params.git-url)
-        - name: REVISION
+        - name: revision
           value: $(params.git-revision)
       workspaces:
         - name: output
@@ -46,18 +39,16 @@ spec:
         - name: source
           workspace: source
 
-    # 3. Construire et pousser l'image, taguée avec le SHA du commit
+    # 3. Construire l'image avec le builder d'OKD
     - name: construire
       runAfter: [tester]
       taskRef:
-        resolver: cluster
-        params:
-          - { name: kind, value: task }
-          - { name: name, value: buildah }
-          - { name: namespace, value: openshift-pipelines }
+        name: nodeapp-build
       params:
-        - name: IMAGE
-          value: $(params.image):$(tasks.cloner.results.COMMIT)
+        - name: app-name
+          value: $(params.app-name)
+        - name: commit
+          value: $(tasks.cloner.results.commit)
       workspaces:
         - name: source
           workspace: source
@@ -70,7 +61,7 @@ spec:
         - name: app-name
           value: $(params.app-name)
         - name: image
-          value: $(params.image)@$(tasks.construire.results.IMAGE_DIGEST)
+          value: $(tasks.construire.results.IMAGE)
 
     # 5. Vérifier l'application déployée
     - name: verifier
@@ -85,4 +76,6 @@ spec:
     - name: url
       value: $(tasks.deployer.results.url)
     - name: commit
-      value: $(tasks.cloner.results.COMMIT)
+      value: $(tasks.cloner.results.commit)
+    - name: image
+      value: $(tasks.construire.results.IMAGE)

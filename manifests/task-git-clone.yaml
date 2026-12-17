@@ -1,0 +1,38 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: nodeapp-git-clone
+spec:
+  description: Clone un dépôt Git dans le workspace et renvoie le SHA du commit.
+  params:
+    - name: url
+      type: string
+    - name: revision
+      type: string
+      default: main
+  workspaces:
+    - name: output
+  results:
+    - name: commit
+      description: SHA du commit cloné
+  steps:
+    - name: clone
+      image: registry.access.redhat.com/ubi9/nodejs-20
+      env:
+        - name: HOME
+          value: /tmp
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        DEST="$(workspaces.output.path)"
+        # Vider le dossier (fichiers cachés compris) au cas où il ne serait pas vide
+        find "$DEST" -mindepth 1 -delete
+
+        echo "== Clone de $(params.url) (branche $(params.revision))"
+        git clone --depth 1 --branch "$(params.revision)" "$(params.url)" "$DEST"
+        cd "$DEST"
+        COMMIT=$(git rev-parse HEAD)
+        echo "== Commit : $COMMIT"
+        git log -1 --format='   %an : %s'
+        ls -la
+        echo -n "$COMMIT" > $(results.commit.path)

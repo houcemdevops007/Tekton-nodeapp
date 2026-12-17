@@ -1,0 +1,20 @@
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  generateName: nodeapp-run-
+spec:
+  pipelineRef:
+    name: nodeapp-ci-cd
+  params:
+    - name: git-url
+      value: https://github.com/TON-COMPTE/nodeapp.git
+  taskRunTemplate:
+    serviceAccountName: pipeline
+  workspaces:
+    - name: source
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 1Gi

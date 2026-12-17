@@ -67,7 +67,7 @@
     <h1>TP OKD — Déployer <code>nodeapp</code> avec un pipeline Tekton</h1>
     <p>Du dépôt GitHub jusqu'à l'application en ligne : clone, tests, construction de l'image, déploiement et vérification, étape par étape</p>
     <div class="badges">
-      <span>⏱ 2 h 30 environ</span><span>🎯 Niveau intermédiaire</span><span>☸ OKD 4.x + OpenShift Pipelines</span><span>🔁 CI/CD</span>
+      <span>⏱ 2 h 30 environ</span><span>🎯 Niveau intermédiaire</span><span>☸ OKD 4.x + Tekton</span><span>🔁 CI/CD</span>
     </div>
   </div>
 </header>
@@ -83,13 +83,12 @@
   <a href="#prep">⚙ Préparation formateur</a>
   <a href="#archi">1. Le pipeline qu'on va construire</a>
   <a href="#e1">Étape 1 — Découvrir l'application</a>
-  <a href="#e2">Étape 2 — Les tâches du catalogue</a>
-  <a href="#e3">Étape 3 — Écrire nos 3 tâches</a>
-  <a href="#e4">Étape 4 — Assembler le Pipeline</a>
-  <a href="#e5">Étape 5 — Lancer et suivre</a>
-  <a href="#e6">Étape 6 — Vérifier le déploiement</a>
-  <a href="#e7">Étape 7 — Relancer depuis la console</a>
-  <a href="#e8">Étape 8 — Livrer une nouvelle version</a>
+  <a href="#e2">Étape 2 — Écrire les 5 tâches</a>
+  <a href="#e3">Étape 3 — Assembler le Pipeline</a>
+  <a href="#e4">Étape 4 — Lancer et suivre</a>
+  <a href="#e5">Étape 5 — Vérifier le déploiement</a>
+  <a href="#e6">Étape 6 — Relancer depuis la console</a>
+  <a href="#e7">Étape 7 — Livrer une nouvelle version</a>
   <a href="#depannage">Dépannage</a>
   <a href="#quiz">Questions de contrôle</a>
   <a href="#nettoyage">Nettoyage</a>
@@ -97,14 +96,15 @@
 
 <main>
 
+
 <!-- ================= 0 ================= -->
 <section id="objectifs">
   <h2>0. Objectifs & prérequis</h2>
   <p>À la fin de ce TP, tu sais :</p>
   <ul>
     <li>construire un pipeline CI/CD complet avec Tekton : <b>clone → tests → build → déploiement → vérification</b> ;</li>
-    <li>réutiliser les tâches fournies par OpenShift Pipelines (<code>git-clone</code>, <code>buildah</code>) avec le <b>cluster resolver</b> ;</li>
-    <li>écrire tes propres tâches (tests Node.js, déploiement avec <code>oc</code>, test de l'appli déployée) ;</li>
+    <li>écrire tes propres tâches Tekton, toutes compatibles avec la sécurité par défaut d'OKD (<b>aucun pod privilégié</b>) ;</li>
+    <li>faire construire l'image par le <b>builder d'OKD</b> (BuildConfig binaire) depuis un pipeline ;</li>
     <li>partager le code entre les tâches avec un <b>workspace</b> sur un volume persistant ;</li>
     <li>passer le <b>digest</b> de l'image construite à l'étape de déploiement grâce aux <b>results</b>.</li>
   </ul>
@@ -112,40 +112,49 @@
     <tr><th>Élément</th><th>Valeur</th></tr>
     <tr><td>Projet</td><td><code>tp-etudiantXX</code></td></tr>
     <tr><td>Application</td><td><code>https://github.com/houcemdevops007/nodeapp.git</code> (branche <code>main</code>)</td></tr>
-    <tr><td>Image construite</td><td><code>image-registry.openshift-image-registry.svc:5000/tp-etudiantXX/nodeapp</code> (registre interne)</td></tr>
-    <tr><td>Prérequis</td><td>TP « Initiation Tekton » fait (Task, Pipeline, params, results)</td></tr>
+    <tr><td>Image construite</td><td>ImageStream <code>nodeapp</code> du projet (registre interne d'OKD)</td></tr>
+    <tr><td>Prérequis</td><td>TP « Initiation Tekton » et TP « BuildConfig » faits</td></tr>
   </table>
+
+  <h3>Créer le ServiceAccount du pipeline</h3>
+  <p>Les pods du pipeline vont créer une BuildConfig, lancer un build et déployer l'application : ils ont besoin d'une identité avec des droits dans ton projet. On crée un ServiceAccount <code>pipeline</code> et on lui donne le rôle <code>edit</code> <b>dans ton projet uniquement</b>.</p>
   <div class="codebox"><span class="lbl">bash</span><button class="copy">Copier</button><pre><code>oc project tp-etudiantXX
 mkdir -p ~/tp-tekton-nodeapp &amp;&amp; cd ~/tp-tekton-nodeapp
-oc get sa pipeline          # ServiceAccount créé par OpenShift Pipelines dans chaque projet</code></pre></div>
+
+oc create sa pipeline
+oc policy add-role-to-user edit -z pipeline
+
+oc get sa pipeline
+oc get rolebinding | grep pipeline</code></pre></div>
+  <div class="note"><b>💡 <code>-z pipeline</code></b>désigne le ServiceAccount <code>pipeline</code> <b>du projet courant</b> (équivaut à <code>system:serviceaccount:tp-etudiantXX:pipeline</code>). Si le formateur l'a déjà créé pour toi, la première commande répond <code>AlreadyExists</code> : ce n'est pas grave.</div>
+  <div class="check"><b>✅ Vérification</b>Une ligne <code>edit … ServiceAccount tp-etudiantXX/pipeline</code> apparaît dans les RoleBindings.</div>
 </section>
 
 <!-- ================= PREP ================= -->
 <section id="prep">
   <h2>⚙ Préparation formateur <span class="tag bonus">CLUSTER-ADMIN</span></h2>
   <details><summary>📜 Vérifications avant la séance</summary>
-  <div class="codebox"><span class="lbl">bash — cluster-admin</span><button class="copy">Copier</button><pre><code># 1. OpenShift Pipelines installé et prêt
+  <div class="codebox"><span class="lbl">bash — cluster-admin</span><button class="copy">Copier</button><pre><code># 1. Tekton installé et prêt (opérateur communautaire ou OpenShift Pipelines)
 oc get tektonconfig
 
-# 2. Les tâches fournies existent dans openshift-pipelines
-oc get tasks -n openshift-pipelines | grep -E "^(git-clone|buildah) "
-
-# 3. Une StorageClass par défaut (pour les volumes des workspaces)
+# 2. Une StorageClass par défaut (pour les volumes des workspaces)
 oc get storageclass          # une ligne avec "(default)"
 
-# 4. L'image oc utilisée par la tâche de déploiement
+# 3. L'image oc utilisée par les tâches de build et de déploiement
 oc get istag cli:latest -n openshift
 
-# 5. Le SA "pipeline" a bien les droits d'édition dans un projet candidat
-oc get rolebinding -n tp-etudiant01 | grep pipeline</code></pre></div>
+# 4. (facultatif) créer le SA pipeline pour tous les candidats
+for i in $(seq -w 1 14); do
+  oc create sa pipeline -n tp-etudiant$i
+  oc policy add-role-to-user edit -z pipeline -n tp-etudiant$i
+done</code></pre></div>
   <table>
     <tr><th>Si…</th><th>Alors…</th></tr>
-    <tr><td>les tâches ne sont pas dans <code>openshift-pipelines</code> (version ancienne)</td><td>elles existent en <code>ClusterTask</code> : <code>oc get clustertasks</code>. Dans le Pipeline, remplacer le bloc <code>resolver: cluster</code> par <code>taskRef: { kind: ClusterTask, name: git-clone }</code> (idem buildah).</td></tr>
     <tr><td>pas de StorageClass par défaut</td><td>créer un PVC <code>nodeapp-source</code> (1 Gi, RWO) par projet et utiliser <code>persistentVolumeClaim: { claimName: nodeapp-source }</code> dans le PipelineRun.</td></tr>
-    <tr><td>pas d'istag <code>openshift/cli</code></td><td>utiliser <code>quay.io/openshift/origin-cli:latest</code> dans la tâche de déploiement.</td></tr>
+    <tr><td>pas d'istag <code>openshift/cli</code></td><td>utiliser <code>quay.io/openshift/origin-cli:latest</code> dans les tâches de build et de déploiement.</td></tr>
     <tr><td>le cluster atteint la limite de téléchargements de Docker Hub</td><td>le <code>FROM node:18</code> du Dockerfile échouera au build : prévoir un miroir, ou faire changer l'image de base dans un fork (étape 8).</td></tr>
   </table>
-  <p>Les nœuds doivent avoir accès à Internet (GitHub, registre npm, Docker Hub).</p>
+  <p>Aucune SCC particulière n'est nécessaire : toutes les tâches tournent en <code>restricted-v2</code>. Les nœuds doivent avoir accès à Internet (GitHub, registre npm, Docker Hub).</p>
   </details>
 </section>
 
@@ -153,27 +162,27 @@ oc get rolebinding -n tp-etudiant01 | grep pipeline</code></pre></div>
 <section id="archi">
   <h2>1. Le pipeline qu'on va construire</h2>
   <div class="flow">
-    <div>📥 <b>cloner</b><br><small>git-clone<br>(catalogue)</small></div><span>➜</span>
+    <div>📥 <b>cloner</b><br><small>git clone</small></div><span>➜</span>
     <div>🧪 <b>tester</b><br><small>npm install<br>+ test HTTP</small></div><span>➜</span>
-    <div>🏗 <b>construire</b><br><small>buildah<br>(catalogue)</small></div><span>➜</span>
+    <div>🏗 <b>construire</b><br><small>BuildConfig<br>binaire</small></div><span>➜</span>
     <div>🚀 <b>deployer</b><br><small>oc apply<br>+ rollout</small></div><span>➜</span>
     <div>✅ <b>verifier</b><br><small>curl sur<br>le Service</small></div>
   </div>
   <table>
-    <tr><th>Tâche</th><th>Origine</th><th>Ce qu'elle fait</th><th>Entrées / sorties</th></tr>
-    <tr><td><code>cloner</code></td><td>catalogue OpenShift Pipelines</td><td>clone le dépôt dans le workspace</td><td>sortie : <code>COMMIT</code> (SHA du commit)</td></tr>
-    <tr><td><code>tester</code></td><td>écrite par toi</td><td>installe les dépendances, démarre l'appli et vérifie qu'elle répond</td><td>lit le workspace</td></tr>
-    <tr><td><code>construire</code></td><td>catalogue OpenShift Pipelines</td><td>construit l'image avec le Dockerfile et la pousse dans le registre interne</td><td>sortie : <code>IMAGE_DIGEST</code></td></tr>
-    <tr><td><code>deployer</code></td><td>écrite par toi</td><td>crée ou met à jour Deployment, Service, Route avec l'image par <b>digest</b></td><td>entrée : le digest</td></tr>
-    <tr><td><code>verifier</code></td><td>écrite par toi</td><td>appelle l'appli déployée et contrôle la réponse</td><td>—</td></tr>
+    <tr><th>Tâche</th><th>Image</th><th>Ce qu'elle fait</th><th>Entrées / sorties</th></tr>
+    <tr><td><code>cloner</code></td><td><code>ubi9/nodejs-20</code> (contient git)</td><td>clone le dépôt dans le workspace</td><td>sortie : <code>commit</code> (SHA)</td></tr>
+    <tr><td><code>tester</code></td><td><code>ubi9/nodejs-20</code></td><td>installe les dépendances, démarre l'appli et vérifie qu'elle répond</td><td>lit le workspace</td></tr>
+    <tr><td><code>construire</code></td><td><code>openshift/cli</code></td><td>crée la BuildConfig si besoin, envoie le code au <b>builder d'OKD</b>, attend l'image</td><td>sorties : <code>IMAGE_DIGEST</code>, <code>IMAGE</code></td></tr>
+    <tr><td><code>deployer</code></td><td><code>openshift/cli</code></td><td>crée ou met à jour Deployment, Service, Route avec l'image par <b>digest</b></td><td>entrée : l'image ; sortie : <code>url</code></td></tr>
+    <tr><td><code>verifier</code></td><td><code>ubi9/ubi-minimal</code></td><td>appelle l'appli déployée et contrôle la réponse</td><td>—</td></tr>
   </table>
-  <div class="info"><b>🔎 Trois idées importantes</b>
+  <div class="info"><b>🔎 Pourquoi pas buildah ou kaniko dans un pod ?</b>Construire une image <b>à l'intérieur d'un pod</b> demande en général un conteneur <b>privilégié</b> (la tâche <code>buildah</code> du catalogue Tekton impose <code>privileged: true</code>), donc la SCC <code>privileged</code>, c'est-à-dire l'accès complet au nœud. Sur OKD, on a déjà un constructeur d'images sécurisé : le <b>builder des BuildConfigs</b>. Notre pipeline lui envoie simplement le code et récupère le résultat. Toutes nos tâches tournent ainsi en <code>restricted-v2</code>.</div>
+  <div class="info"><b>🔎 Trois autres idées importantes</b>
     • <b>Workspace sur PVC</b> : chaque tâche tourne dans son propre pod. Pour que <code>tester</code> et <code>construire</code> voient le code cloné par <code>cloner</code>, on le place sur un <b>volume persistant</b> partagé, créé automatiquement pour chaque PipelineRun (<code>volumeClaimTemplate</code>).<br>
-    • <b>Tag et digest</b> : l'image est taguée avec le SHA du commit (traçabilité), et déployée par son <b>digest</b> <code>@sha256:…</code> (on déploie exactement l'image qui vient d'être construite, jamais une autre).<br>
-    • <b>ServiceAccount <code>pipeline</code></b> : les pods du pipeline tournent avec lui. Il a le droit de pousser dans le registre interne du projet et de modifier les objets du projet.
+    • <b>Tag et digest</b> : l'image est aussi taguée avec le SHA du commit (traçabilité), et déployée par son <b>digest</b> <code>@sha256:…</code> (on déploie exactement l'image qui vient d'être construite, jamais une autre).<br>
+    • <b>ServiceAccount <code>pipeline</code></b> : les pods du pipeline tournent avec lui ; son rôle <code>edit</code> lui permet de créer la BuildConfig, lancer les builds et déployer dans le projet.
   </div>
 </section>
-
 <!-- ================= ETAPE 1 ================= -->
 <section id="e1">
   <h2>Étape 1 — Découvrir l'application</h2>
@@ -190,38 +199,60 @@ cd ..</code></pre></div>
   <div class="warn"><b>⚠ Point d'attention OKD</b>Sur OKD, le conteneur tournera avec un <b>UID aléatoire</b> (SCC <code>restricted-v2</code>), sans dossier personnel inscriptible : <code>npm</code> essaie d'écrire dans <code>$HOME/.npm</code> et peut échouer. On le règlera dans le Deployment avec la variable <code>HOME=/tmp</code>. (Voir le TP SCC.)</div>
 </section>
 
+
 <!-- ================= ETAPE 2 ================= -->
 <section id="e2">
-  <h2>Étape 2 — Les tâches du catalogue</h2>
-  <p>OpenShift Pipelines fournit des tâches prêtes à l'emploi dans le namespace <code>openshift-pipelines</code>. On ne les copie pas : on les <b>référence</b> avec le <b>cluster resolver</b>.</p>
-  <div class="codebox"><span class="lbl">bash</span><button class="copy">Copier</button><pre><code>oc get tasks -n openshift-pipelines
+  <h2>Étape 2 — Écrire nos 5 tâches <span class="tag yaml">YAML</span></h2>
+  <p>On écrit toutes les tâches nous-mêmes : on comprend chaque ligne, et on n'a besoin d'aucun catalogue externe ni d'aucun droit particulier.</p>
 
-# Paramètres, workspaces et résultats des deux tâches qu'on va utiliser
-tkn task describe git-clone -n openshift-pipelines
-tkn task describe buildah   -n openshift-pipelines</code></pre></div>
-  <p>Repère dans la sortie :</p>
-  <table>
-    <tr><th>Tâche</th><th>Paramètres utilisés</th><th>Workspace</th><th>Résultat utilisé</th></tr>
-    <tr><td><code>git-clone</code></td><td><code>URL</code>, <code>REVISION</code></td><td><code>output</code></td><td><code>COMMIT</code></td></tr>
-    <tr><td><code>buildah</code></td><td><code>IMAGE</code> (et <code>DOCKERFILE</code>, <code>CONTEXT</code> par défaut <code>./Dockerfile</code> et <code>.</code>)</td><td><code>source</code></td><td><code>IMAGE_DIGEST</code></td></tr>
-  </table>
-  <div class="note"><b>💡 Noms différents chez toi ?</b>Selon la version d'OpenShift Pipelines, un nom de paramètre peut changer (ex. en minuscules). Si c'est le cas, adapte le Pipeline de l'étape 4 en recopiant <b>exactement</b> les noms affichés par <code>tkn task describe</code>.</div>
-  <div class="codebox"><span class="lbl">syntaxe — référencer une tâche du catalogue</span><button class="copy">Copier</button><pre><code>taskRef:
-  resolver: cluster
+  <h3>2.1 Tâche <code>nodeapp-git-clone</code></h3>
+  <div class="codebox"><span class="lbl">task-git-clone.yaml</span><button class="copy">Copier</button><pre><code>apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: nodeapp-git-clone
+spec:
+  description: Clone un dépôt Git dans le workspace et renvoie le SHA du commit.
   params:
-    - name: kind
-      value: task
-    - name: name
-      value: git-clone
-    - name: namespace
-      value: openshift-pipelines</code></pre></div>
-</section>
+    - name: url
+      type: string
+    - name: revision
+      type: string
+      default: main
+  workspaces:
+    - name: output
+  results:
+    - name: commit
+      description: SHA du commit cloné
+  steps:
+    - name: clone
+      image: registry.access.redhat.com/ubi9/nodejs-20
+      env:
+        - name: HOME
+          value: /tmp
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        DEST="$(workspaces.output.path)"
+        # Vider le dossier (fichiers cachés compris) au cas où il ne serait pas vide
+        find "$DEST" -mindepth 1 -delete
 
-<!-- ================= ETAPE 3 ================= -->
-<section id="e3">
-  <h2>Étape 3 — Écrire nos 3 tâches <span class="tag yaml">YAML</span></h2>
-
-  <h3>3.1 Tâche <code>nodeapp-tests</code></h3>
+        echo "== Clone de $(params.url) (branche $(params.revision))"
+        git clone --depth 1 --branch "$(params.revision)" "$(params.url)" "$DEST"
+        cd "$DEST"
+        COMMIT=$(git rev-parse HEAD)
+        echo "== Commit : $COMMIT"
+        git log -1 --format='   %an : %s'
+        ls -la
+        echo -n "$COMMIT" &gt; $(results.commit.path)</code></pre></div>
+  <details><summary>📖 Explications</summary>
+    <ul>
+      <li>L'image <code>ubi9/nodejs-20</code> contient déjà <code>git</code> : pas besoin d'une image en plus.</li>
+      <li><code>--depth 1</code> : on ne récupère que le dernier commit, c'est plus rapide.</li>
+      <li>Le pod tourne avec l'UID aléatoire du projet (<code>restricted-v2</code>) : il peut écrire dans le volume grâce au <code>fsGroup</code> injecté par la SCC.</li>
+      <li>Le SHA du commit est publié en <b>résultat</b> : il servira à taguer l'image.</li>
+    </ul>
+  </details>
+  <h3>2.2 Tâche <code>nodeapp-tests</code></h3>
   <div class="codebox"><span class="lbl">task-tests.yaml</span><button class="copy">Copier</button><pre><code>apiVersion: tekton.dev/v1
 kind: Task
 metadata:
@@ -275,7 +306,68 @@ spec:
     </ul>
   </details>
 
-  <h3>3.2 Tâche <code>nodeapp-deploy</code></h3>
+
+  <h3>2.3 Tâche <code>nodeapp-build</code></h3>
+  <div class="codebox"><span class="lbl">task-build.yaml</span><button class="copy">Copier</button><pre><code>apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: nodeapp-build
+spec:
+  description: Construit l'image avec une BuildConfig binaire (builder OKD) à partir du workspace.
+  params:
+    - name: app-name
+      type: string
+    - name: commit
+      type: string
+      description: SHA du commit, utilisé comme tag supplémentaire
+  workspaces:
+    - name: source
+  results:
+    - name: IMAGE_DIGEST
+      description: Digest de l'image construite (sha256:…)
+    - name: IMAGE
+      description: Référence complète de l'image par digest
+  steps:
+    - name: build
+      image: image-registry.openshift-image-registry.svc:5000/openshift/cli:latest
+      env:
+        - name: HOME
+          value: /tmp
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        APP="$(params.app-name)"
+
+        # 1. Créer l'ImageStream et la BuildConfig binaire au premier passage
+        if ! oc get bc "$APP" &gt;/dev/null 2&gt;&amp;1; then
+          echo "== Création de la BuildConfig binaire $APP (stratégie Docker)"
+          oc new-build --binary --strategy=docker --name="$APP" --to="$APP:latest"
+        fi
+
+        # 2. Envoyer le code du workspace au builder d'OKD et suivre le build
+        echo "== Lancement du build"
+        oc start-build "$APP" --from-dir="$(workspaces.source.path)" --follow --wait
+        BUILD="$APP-$(oc get bc "$APP" -o jsonpath='{.status.lastVersion}')"
+
+        # 3. Récupérer le digest de l'image produite
+        DIGEST=$(oc get build "$BUILD" -o jsonpath='{.status.output.to.imageDigest}')
+        REPO=$(oc get is "$APP" -o jsonpath='{.status.dockerImageRepository}')
+        echo "== Build $BUILD terminé : $REPO@$DIGEST"
+
+        # 4. Ajouter un tag avec le SHA du commit (traçabilité)
+        oc tag "$APP@$DIGEST" "$APP:$(params.commit)"
+
+        echo -n "$DIGEST" &gt; $(results.IMAGE_DIGEST.path)
+        echo -n "$REPO@$DIGEST" &gt; $(results.IMAGE.path)</code></pre></div>
+  <details><summary>📖 Explications</summary>
+    <ul>
+      <li><code>oc new-build --binary --strategy=docker</code> crée un ImageStream <code>nodeapp</code> et une BuildConfig dont la source est <b>envoyée par le client</b> (comme l'étape B6 du TP BuildConfig). Le <code>if</code> évite de la recréer à chaque run.</li>
+      <li><code>oc start-build --from-dir</code> envoie le dossier cloné (avec le <code>Dockerfile</code>) au builder d'OKD, qui construit l'image dans son propre pod de build, sécurisé par OKD. <code>--follow --wait</code> affiche les logs du build et fait <b>échouer la tâche</b> si le build échoue.</li>
+      <li>Le digest est lu dans le statut du Build ; l'adresse du registre interne dans le statut de l'ImageStream. <b>Aucun nom de projet à écrire en dur</b>.</li>
+      <li><code>oc tag</code> ajoute le tag <code>nodeapp:&lt;sha&gt;</code> sur la même image : on sait toujours quel commit est dans quelle image.</li>
+    </ul>
+  </details>
+  <h3>2.4 Tâche <code>nodeapp-deploy</code></h3>
   <div class="codebox"><span class="lbl">task-deploy.yaml</span><button class="copy">Copier</button><pre><code>apiVersion: tekton.dev/v1
 kind: Task
 metadata:
@@ -370,7 +462,7 @@ spec:
     </ul>
   </details>
 
-  <h3>3.3 Tâche <code>nodeapp-verify</code></h3>
+  <h3>2.5 Tâche <code>nodeapp-verify</code></h3>
   <div class="codebox"><span class="lbl">task-verify.yaml</span><button class="copy">Copier</button><pre><code>apiVersion: tekton.dev/v1
 kind: Task
 metadata:
@@ -404,14 +496,16 @@ spec:
         echo "== ÉCHEC : l'application ne répond pas correctement"
         exit 1</code></pre></div>
 
-  <div class="codebox"><span class="lbl">bash</span><button class="copy">Copier</button><pre><code>oc apply -f task-tests.yaml -f task-deploy.yaml -f task-verify.yaml
-oc get tasks</code></pre></div>
-  <div class="check"><b>✅ Vérification</b><code>oc get tasks</code> liste <code>nodeapp-tests</code>, <code>nodeapp-deploy</code> et <code>nodeapp-verify</code>.</div>
+
+  <div class="codebox"><span class="lbl">bash</span><button class="copy">Copier</button><pre><code>oc apply -f task-git-clone.yaml -f task-tests.yaml -f task-build.yaml \
+         -f task-deploy.yaml -f task-verify.yaml
+oc get tasks.tekton.dev</code></pre></div>
+  <div class="check"><b>✅ Vérification</b><code>oc get tasks.tekton.dev</code> liste les 5 tâches <code>nodeapp-*</code>.</div>
 </section>
 
-<!-- ================= ETAPE 4 ================= -->
-<section id="e4">
-  <h2>Étape 4 — Assembler le Pipeline <span class="tag yaml">YAML</span></h2>
+<!-- ================= ETAPE 3 ================= -->
+<section id="e3">
+  <h2>Étape 3 — Assembler le Pipeline <span class="tag yaml">YAML</span></h2>
   <div class="codebox"><span class="lbl">pipeline-nodeapp.yaml</span><button class="copy">Copier</button><pre><code>apiVersion: tekton.dev/v1
 kind: Pipeline
 metadata:
@@ -424,9 +518,6 @@ spec:
     - name: git-revision
       type: string
       default: main
-    - name: image
-      type: string
-      default: image-registry.openshift-image-registry.svc:5000/tp-etudiantXX/nodeapp
     - name: app-name
       type: string
       default: nodeapp
@@ -437,15 +528,11 @@ spec:
     # 1. Récupérer le code
     - name: cloner
       taskRef:
-        resolver: cluster
-        params:
-          - { name: kind, value: task }
-          - { name: name, value: git-clone }
-          - { name: namespace, value: openshift-pipelines }
+        name: nodeapp-git-clone
       params:
-        - name: URL
+        - name: url
           value: $(params.git-url)
-        - name: REVISION
+        - name: revision
           value: $(params.git-revision)
       workspaces:
         - name: output
@@ -460,18 +547,16 @@ spec:
         - name: source
           workspace: source
 
-    # 3. Construire et pousser l'image, taguée avec le SHA du commit
+    # 3. Construire l'image avec le builder d'OKD
     - name: construire
       runAfter: [tester]
       taskRef:
-        resolver: cluster
-        params:
-          - { name: kind, value: task }
-          - { name: name, value: buildah }
-          - { name: namespace, value: openshift-pipelines }
+        name: nodeapp-build
       params:
-        - name: IMAGE
-          value: $(params.image):$(tasks.cloner.results.COMMIT)
+        - name: app-name
+          value: $(params.app-name)
+        - name: commit
+          value: $(tasks.cloner.results.commit)
       workspaces:
         - name: source
           workspace: source
@@ -484,7 +569,7 @@ spec:
         - name: app-name
           value: $(params.app-name)
         - name: image
-          value: $(params.image)@$(tasks.construire.results.IMAGE_DIGEST)
+          value: $(tasks.construire.results.IMAGE)
 
     # 5. Vérifier l'application déployée
     - name: verifier
@@ -499,15 +584,17 @@ spec:
     - name: url
       value: $(tasks.deployer.results.url)
     - name: commit
-      value: $(tasks.cloner.results.COMMIT)</code></pre></div>
+      value: $(tasks.cloner.results.commit)
+    - name: image
+      value: $(tasks.construire.results.IMAGE)</code></pre></div>
   <div class="codebox"><span class="lbl">bash</span><button class="copy">Copier</button><pre><code>oc apply -f pipeline-nodeapp.yaml
 tkn pipeline describe nodeapp-ci-cd</code></pre></div>
-  <div class="note"><b>💡 L'ordre des tâches</b><code>deployer</code> n'a pas de <code>runAfter</code> : elle attend <code>construire</code> parce qu'elle utilise son résultat <code>IMAGE_DIGEST</code>. Les autres dépendances sont explicites avec <code>runAfter</code>. Les <code>results</code> du Pipeline remontent l'URL et le commit au niveau du PipelineRun.</div>
+  <div class="note"><b>💡 L'ordre des tâches</b><code>deployer</code> n'a pas de <code>runAfter</code> : elle attend <code>construire</code> parce qu'elle utilise son résultat <code>IMAGE</code>. Les autres dépendances sont explicites avec <code>runAfter</code>. Les <code>results</code> du Pipeline remontent l'URL, le commit et l'image au niveau du PipelineRun. Aucun paramètre ne contient le nom de ton projet : le même Pipeline marche dans tous les projets.</div>
 </section>
 
-<!-- ================= ETAPE 5 ================= -->
-<section id="e5">
-  <h2>Étape 5 — Lancer et suivre le pipeline</h2>
+<!-- ================= ETAPE 4 ================= -->
+<section id="e4">
+  <h2>Étape 4 — Lancer et suivre le pipeline</h2>
   <div class="codebox"><span class="lbl">pipelinerun-nodeapp.yaml</span><button class="copy">Copier</button><pre><code>apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
@@ -530,79 +617,91 @@ tkn pipelinerun logs --last -f</code></pre></div>
   <p>Pendant l'exécution (3 à 6 minutes), dans un autre terminal :</p>
   <div class="codebox"><span class="lbl">bash</span><button class="copy">Copier</button><pre><code>tkn pipelinerun describe --last          # état de chaque tâche
 oc get pvc                               # le PVC du workspace créé pour ce run
-oc get pods -w                           # un pod par tâche (Ctrl+C)</code></pre></div>
+oc get builds                            # le build lancé par la tâche "construire"
+oc get pods -w                           # un pod par tâche + le pod du build (Ctrl+C)</code></pre></div>
   <table>
     <tr><th>Tâche</th><th>Ce que tu dois voir dans les logs</th></tr>
-    <tr><td><code>cloner</code></td><td>le clone du dépôt et le SHA du commit</td></tr>
+    <tr><td><code>cloner</code></td><td>le clone du dépôt, le SHA du commit, la liste des fichiers</td></tr>
     <tr><td><code>tester</code></td><td><code>Code HTTP : 200 - Réponse : Hello Devops…</code> puis <code>== Tests OK</code></td></tr>
-    <tr><td><code>construire</code></td><td>les étapes du Dockerfile (<code>STEP 1/6: FROM node:18</code>…), puis la poussée vers le registre</td></tr>
+    <tr><td><code>construire</code></td><td>au 1<sup>er</sup> run la création de la BuildConfig, puis <code>Uploading directory…</code>, les étapes du Dockerfile (<code>STEP 1/6: FROM node:18</code>…), <code>Push successful</code> et le digest</td></tr>
     <tr><td><code>deployer</code></td><td><code>deployment.apps/nodeapp created</code>, <code>successfully rolled out</code>, l'URL</td></tr>
     <tr><td><code>verifier</code></td><td><code>Réponse : Hello Devops…</code> puis <code>== Vérification OK</code></td></tr>
   </table>
   <div class="check"><b>✅ Vérification</b><code>tkn pipelinerun list</code> affiche le run en <code>Succeeded</code>. Ses résultats :
-    <code>oc get pipelinerun $(oc get pr -o name --sort-by=.metadata.creationTimestamp | tail -1 | cut -d/ -f2) -o jsonpath='{range .status.results[*]}{.name}={.value}{"\n"}{end}'</code></div>
+    <code>oc get pipelinerun $(oc get pipelinerun -o name --sort-by=.metadata.creationTimestamp | tail -1 | cut -d/ -f2) -o jsonpath='{range .status.results[*]}{.name}={.value}{"\n"}{end}'</code></div>
 </section>
 
-<!-- ================= ETAPE 6 ================= -->
-<section id="e6">
-  <h2>Étape 6 — Vérifier le déploiement</h2>
+<!-- ================= ETAPE 5 ================= -->
+<section id="e5">
+  <h2>Étape 5 — Vérifier le déploiement</h2>
   <div class="codebox"><span class="lbl">bash</span><button class="copy">Copier</button><pre><code># L'application
 oc get deploy,svc,route,pods -l app=nodeapp
 curl -s https://$(oc get route nodeapp -o jsonpath='{.spec.host}')
 
-# L'image dans le registre interne : un ImageStream nodeapp, un tag = SHA du commit
+# Le build et l'image : ImageStream nodeapp avec les tags latest et &lt;sha du commit&gt;
+oc get bc,builds
 oc get is nodeapp
 oc get istag | grep nodeapp
 
 # Le Deployment utilise bien un digest, pas un tag
 oc get deploy nodeapp -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
 
-# Sous quelle SCC et quel UID tourne l'appli ?
+# Sous quelle SCC tournent l'appli… et les pods du pipeline ?
 oc get pod -l app=nodeapp -o jsonpath='{.items[0].metadata.annotations.openshift\.io/scc}{"\n"}'
+oc get pods -l tekton.dev/pipeline=nodeapp-ci-cd \
+  -o custom-columns='POD:.metadata.name,SCC:.metadata.annotations.openshift\.io/scc'
 oc exec deploy/nodeapp -- id</code></pre></div>
-  <div class="check"><b>✅ Vérification</b>La route affiche <code>Hello Devops from MyProject V8 Groupe35!!!</code> dans le navigateur, l'image du Deployment se termine par <code>@sha256:…</code>, le tag de l'ImageStream correspond au SHA du commit, et l'appli tourne en <code>restricted-v2</code> avec un UID aléatoire.</div>
-  <details><summary>🔑 Pourquoi l'ImageStream <code>nodeapp</code> existe alors qu'on ne l'a pas créé ?</summary>
-    <p>Pousser une image vers <code>image-registry…:5000/&lt;projet&gt;/&lt;nom&gt;</code> crée automatiquement l'ImageStream <code>&lt;nom&gt;</code> dans le projet. C'est le même registre que celui utilisé par les BuildConfigs.</p>
+  <div class="check"><b>✅ Vérification</b>La route affiche <code>Hello Devops from MyProject V8 Groupe35!!!</code>, l'image du Deployment se termine par <code>@sha256:…</code>, l'ImageStream a deux tags (<code>latest</code> et le SHA) qui pointent vers la même image, et <b>tous les pods</b> (appli et pipeline) sont en <code>restricted-v2</code>.</div>
+</section>
+
+<!-- ================= ETAPE 6 ================= -->
+<section id="e6">
+  <h2>Étape 6 — Relancer depuis la console <span class="tag console">CONSOLE</span></h2>
+  <div class="step"><span class="num">1</span> Perspective <span class="ui">Developer</span> → <span class="ui">Pipelines</span> → <code>nodeapp-ci-cd</code> : observe le graphe des 5 tâches.</div>
+  <div class="step"><span class="num">2</span> <span class="ui">Actions</span> → <span class="ui">Start</span>. Laisse les paramètres par défaut.</div>
+  <div class="step"><span class="num">3</span> Section <span class="ui">Workspaces</span> → <code>source</code> : choisis <span class="ui">VolumeClaimTemplate</span> (taille 1 Gi). Si le formulaire propose un <span class="ui">ServiceAccount</span>, choisis <code>pipeline</code>.</div>
+  <div class="step"><span class="num">4</span> <span class="ui">Start</span>, puis suis les logs tâche par tâche. Pendant <code>construire</code>, ouvre <span class="ui">Builds</span> : le build <code>nodeapp-N</code> lancé par le pipeline apparaît. Pendant le déploiement, ouvre <span class="ui">Topology</span> : les pods sont remplacés un par un.</div>
+  <div class="check"><b>✅ Question</b>Le deuxième run a-t-il créé un nouveau build ? Le Deployment a-t-il changé d'image ?</div>
+  <details><summary>🔑 Réponse</summary>
+    <p>Oui, chaque run lance un nouveau build (<code>nodeapp-2</code>…). Même si le code n'a pas changé, l'image produite a en général un <b>nouveau digest</b> (horodatages dans l'image) : le Deployment est donc mis à jour et un rollout a lieu. Le tag <code>nodeapp:&lt;sha&gt;</code> est déplacé vers la nouvelle image ; l'historique reste visible avec <code>oc describe is nodeapp</code>.</p>
   </details>
 </section>
 
 <!-- ================= ETAPE 7 ================= -->
 <section id="e7">
-  <h2>Étape 7 — Relancer depuis la console <span class="tag console">CONSOLE</span></h2>
-  <div class="step"><span class="num">1</span> Perspective <span class="ui">Developer</span> → <span class="ui">Pipelines</span> → <code>nodeapp-ci-cd</code> : observe le graphe des 5 tâches.</div>
-  <div class="step"><span class="num">2</span> <span class="ui">Actions</span> → <span class="ui">Start</span>. Laisse les paramètres par défaut.</div>
-  <div class="step"><span class="num">3</span> Section <span class="ui">Workspaces</span> → <code>source</code> : choisis <span class="ui">VolumeClaimTemplate</span> (taille 1 Gi). C'est l'équivalent du bloc <code>volumeClaimTemplate</code> du YAML.</div>
-  <div class="step"><span class="num">4</span> <span class="ui">Start</span>, puis suis les logs tâche par tâche. Pendant le déploiement, ouvre <span class="ui">Topology</span> : les pods de <code>nodeapp</code> sont remplacés un par un.</div>
-  <div class="check"><b>✅ Question</b>Le deuxième run a-t-il créé un nouveau tag dans l'ImageStream ? Le Deployment a-t-il changé d'image ?</div>
-  <details><summary>🔑 Réponse</summary>
-    <p>Le commit est le même, donc le <b>tag</b> est le même. Si le build donne exactement la même image, le digest ne change pas et <code>oc apply</code> ne modifie rien (pas de rollout). En pratique, buildah produit souvent un digest différent (dates dans l'image) : l'ImageStream garde alors l'historique des digests de ce tag (<code>oc describe is nodeapp</code>), et un nouveau rollout a lieu.</p>
-  </details>
-</section>
-
-<!-- ================= ETAPE 8 ================= -->
-<section id="e8">
-  <h2>Étape 8 — Livrer une nouvelle version <span class="tag bonus">BONUS</span></h2>
+  <h2>Étape 7 — Livrer une nouvelle version <span class="tag bonus">BONUS</span></h2>
   <p>Pour modifier le code, il te faut ton propre dépôt.</p>
   <div class="step"><span class="num">1</span> Sur GitHub, fais un <b>fork</b> de <code>houcemdevops007/nodeapp</code> (ou pousse-le dans ton dépôt GitLab <code>repo-dev</code>, en public pour ce TP).</div>
   <div class="step"><span class="num">2</span> Dans ton fork, change le message de <code>app.js</code>, par exemple <code>Hello Devops from etudiantXX - v2 !</code>, et pousse le commit.</div>
   <div class="step"><span class="num">3</span> Relance le pipeline sur ton dépôt :
-    <div class="codebox"><span class="lbl">bash</span><button class="copy">Copier</button><pre><code>tkn pipeline start nodeapp-ci-cd \
-  -p git-url=https://github.com/&lt;ton-compte&gt;/nodeapp.git \
-  -p git-revision=main \
-  -w name=source,volumeClaimTemplateFile=&lt;(cat &lt;&lt;'EOF'
+    <div class="codebox"><span class="lbl">pipelinerun-fork.yaml</span><button class="copy">Copier</button><pre><code>apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  generateName: nodeapp-run-
 spec:
-  accessModes: [ReadWriteOnce]
-  resources: { requests: { storage: 1Gi } }
-EOF
-) \
-  --use-param-defaults -s pipeline --showlog</code></pre></div>
-    <p>Sans <code>tkn</code> : copie <code>pipelinerun-nodeapp.yaml</code>, ajoute sous <code>spec</code> un bloc <code>params</code> avec <code>git-url</code>, puis <code>oc create -f</code>.</p>
+  pipelineRef:
+    name: nodeapp-ci-cd
+  params:
+    - name: git-url
+      value: https://github.com/TON-COMPTE/nodeapp.git
+  taskRunTemplate:
+    serviceAccountName: pipeline
+  workspaces:
+    - name: source
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 1Gi</code></pre></div>
+    <div class="codebox"><span class="lbl">bash</span><button class="copy">Copier</button><pre><code>oc create -f pipelinerun-fork.yaml
+tkn pipelinerun logs --last -f</code></pre></div>
   </div>
   <div class="step"><span class="num">4</span> Pendant le déploiement, observe la mise à jour progressive sans coupure :
     <div class="codebox"><span class="lbl">bash</span><button class="copy">Copier</button><pre><code>while true; do curl -s https://$(oc get route nodeapp -o jsonpath='{.spec.host}'); echo; sleep 1; done</code></pre></div>
   </div>
-  <div class="check"><b>✅ Vérification</b>Les réponses passent de l'ancien message au nouveau sans erreur, et <code>oc get istag | grep nodeapp</code> montre un deuxième tag (le SHA du nouveau commit).</div>
-  <div class="step"><span class="num">5</span> Casse volontairement l'appli dans ton fork (par exemple, change <code>'Hello Devops…'</code> en <code>'Bonjour…'</code>, sans « Hello ») et relance : la tâche <code>tester</code> échoue, l'image n'est <b>pas construite</b> et la version en production n'est <b>pas touchée</b>. C'est tout l'intérêt d'un pipeline.</div>
+  <div class="check"><b>✅ Vérification</b>Les réponses passent de l'ancien message au nouveau sans erreur, et <code>oc get istag | grep nodeapp</code> montre un tag de plus (le SHA du nouveau commit).</div>
+  <div class="step"><span class="num">5</span> Casse volontairement l'appli dans ton fork (par exemple, remplace <code>'Hello Devops…'</code> par <code>'Bonjour…'</code>, sans « Hello ») et relance : la tâche <code>tester</code> échoue, l'image n'est <b>pas construite</b> et la version en production n'est <b>pas touchée</b>. C'est tout l'intérêt d'un pipeline.</div>
   <div class="note"><b>💡 Pour aller plus loin</b>Avec <b>Tekton Triggers</b> (EventListener, TriggerBinding, TriggerTemplate), le pipeline se lance tout seul à chaque <code>git push</code>, via un webhook GitHub ou GitLab.</div>
 </section>
 
@@ -612,16 +711,17 @@ EOF
   <div class="codebox"><span class="lbl">Commandes utiles</span><button class="copy">Copier</button><pre><code>tkn pipelinerun describe --last           # quelle tâche a échoué, et pourquoi
 tkn pipelinerun logs --last               # tous les logs
 tkn taskrun logs &lt;taskrun&gt;                # logs d'une seule tâche
+oc logs -f bc/nodeapp                     # logs du dernier build OKD
 oc get events --sort-by=.lastTimestamp | tail -20</code></pre></div>
   <table>
     <tr><th>Symptôme</th><th>Cause probable</th><th>Solution</th></tr>
-    <tr><td><code>cloner</code> : <code>resolver … task "git-clone" not found</code></td><td>tâches fournies absentes de <code>openshift-pipelines</code></td><td>voir la préparation formateur (ClusterTask)</td></tr>
-    <tr><td>Run bloqué en <code>Pending</code>, PVC en <code>Pending</code></td><td>pas de StorageClass par défaut</td><td><code>oc get pvc</code>, <code>oc describe pvc</code> ; utiliser un PVC existant</td></tr>
-    <tr><td><code>param … not found</code> / <code>missing param</code></td><td>noms de paramètres différents dans ta version des tâches</td><td><code>tkn task describe git-clone -n openshift-pipelines</code> et adapter</td></tr>
+    <tr><td><code>oc get tasks</code> ne montre rien</td><td>un autre composant du cluster déclare aussi une ressource <code>tasks</code></td><td>utiliser <code>oc get tasks.tekton.dev</code> ou <code>tkn task list</code></td></tr>
+    <tr><td>Run bloqué en <code>Pending</code>, PVC en <code>Pending</code></td><td>pas de StorageClass par défaut</td><td><code>oc describe pvc</code> ; utiliser un PVC existant</td></tr>
+    <tr><td><code>cloner</code> : <code>Remote branch main not found</code> / <code>could not read</code></td><td>mauvaise branche, URL fausse, dépôt privé</td><td>vérifier <code>git-revision</code> et <code>git-url</code> (dépôt public pour ce TP)</td></tr>
     <tr><td><code>tester</code> : <code>npm ERR! network</code></td><td>pas d'accès au registre npm depuis le cluster</td><td>proxy / miroir npm (<code>NPM_CONFIG_REGISTRY</code>)</td></tr>
-    <tr><td><code>construire</code> : <code>toomanyrequests</code> sur <code>node:18</code></td><td>limite de Docker Hub</td><td>miroir, ou image de base UBI dans un fork</td></tr>
-    <tr><td><code>construire</code> : <code>unauthorized</code> / <code>denied</code> au push</td><td>run lancé sans le SA <code>pipeline</code>, ou mauvais nom de projet dans l'image</td><td>vérifier <code>serviceAccountName: pipeline</code> et le paramètre <code>image</code> (<code>tp-etudiantXX</code>)</td></tr>
-    <tr><td><code>deployer</code> : <code>Forbidden</code></td><td>le SA n'a pas les droits d'édition</td><td><code>oc get rolebinding | grep pipeline</code> ; à défaut <code>oc policy add-role-to-user edit -z pipeline</code></td></tr>
+    <tr><td><code>construire</code> : <code>Forbidden … buildconfigs</code> ou <code>instantiatebinary</code></td><td>le SA <code>pipeline</code> n'a pas le rôle <code>edit</code>, ou le run n'utilise pas ce SA</td><td><code>oc policy add-role-to-user edit -z pipeline</code> ; vérifier <code>serviceAccountName: pipeline</code></td></tr>
+    <tr><td><code>construire</code> : build <code>Failed</code>, <code>toomanyrequests</code> sur <code>node:18</code></td><td>limite de Docker Hub</td><td>miroir, ou image de base UBI dans un fork</td></tr>
+    <tr><td><code>construire</code> : build <code>Failed</code> autre</td><td>erreur dans le Dockerfile ou le <code>npm install</code> du build</td><td><code>oc logs build/nodeapp-N</code></td></tr>
     <tr><td><code>deployer</code> : rollout en timeout, pods en <code>CrashLoopBackOff</code></td><td>appli qui plante au démarrage (droits, <code>HOME</code>)</td><td><code>oc logs deploy/nodeapp</code></td></tr>
     <tr><td><code>verifier</code> échoue mais la route marche</td><td>port ou nom du Service différent</td><td>le Service doit s'appeler comme <code>app-name</code>, port 3000</td></tr>
   </table>
@@ -632,22 +732,22 @@ oc get events --sort-by=.lastTimestamp | tail -20</code></pre></div>
   <h2>Questions de contrôle</h2>
   <ol>
     <li>Pourquoi a-t-on besoin d'un workspace sur PVC dans ce pipeline, alors que dans le TP d'initiation un résultat suffisait ?</li>
-    <li>Quelle est la différence entre référencer <code>git-clone</code> avec le <b>cluster resolver</b> et écrire sa propre tâche de clone ?</li>
+    <li>Pourquoi construit-on l'image avec une BuildConfig plutôt qu'avec buildah dans un pod du pipeline ?</li>
     <li>Pourquoi tague-t-on l'image avec le SHA du commit ? Pourquoi déploie-t-on par digest ?</li>
     <li>Comment <code>deployer</code> sait-elle qu'elle doit attendre <code>construire</code> ?</li>
     <li>Que se passe-t-il si la tâche <code>tester</code> échoue ? Et l'application en production ?</li>
     <li>Pourquoi ajoute-t-on <code>HOME=/tmp</code> au conteneur de l'application ?</li>
-    <li>Avec quel ServiceAccount tournent les tâches, et pourquoi celui-là ?</li>
+    <li>Pourquoi le ServiceAccount <code>pipeline</code> a-t-il besoin du rôle <code>edit</code>, et pourquoi seulement dans ton projet ?</li>
   </ol>
   <details><summary>🔑 Éléments de réponse (formateur)</summary>
     <ol>
       <li>Ici il faut partager des <b>fichiers</b> (tout le code source) entre plusieurs pods ; un résultat ne transporte qu'une courte valeur.</li>
-      <li>Le resolver réutilise une tâche maintenue et mise à jour avec OpenShift Pipelines, sans la copier dans chaque projet. Écrire la sienne donne le contrôle total, mais il faut la maintenir.</li>
+      <li>Construire une image dans un pod demande en général un conteneur privilégié (SCC <code>privileged</code> = accès au nœud). Le builder des BuildConfigs est intégré et sécurisé par OKD : le pipeline reste entièrement en <code>restricted-v2</code>.</li>
       <li>Le SHA permet de savoir quel code est dans quelle image (traçabilité, retour arrière). Le digest garantit qu'on déploie exactement l'image construite : un tag peut être déplacé, un digest non.</li>
-      <li>Elle utilise <code>$(tasks.construire.results.IMAGE_DIGEST)</code> : Tekton en déduit la dépendance.</li>
+      <li>Elle utilise <code>$(tasks.construire.results.IMAGE)</code> : Tekton en déduit la dépendance.</li>
       <li>Le pipeline s'arrête : pas de build, pas de déploiement. La version en production reste celle d'avant.</li>
       <li>Le conteneur tourne avec un UID aléatoire sans dossier personnel inscriptible ; <code>npm</code> a besoin d'écrire dans <code>$HOME</code>.</li>
-      <li><code>pipeline</code> : créé par OpenShift Pipelines dans chaque projet, il peut pousser dans le registre interne et modifier les objets du projet, et a une SCC adaptée à buildah.</li>
+      <li>Les tâches créent une BuildConfig, lancent des builds, créent des Deployments, Services et Routes : c'est le rôle <code>edit</code>. Moindre privilège : le RoleBinding est dans ton projet, le pipeline ne peut rien toucher ailleurs.</li>
     </ol>
   </details>
 </section>
@@ -660,11 +760,12 @@ oc delete pipelinerun -l tekton.dev/pipeline=nodeapp-ci-cd
 oc get pvc
 
 # Le pipeline et les tâches
-oc delete pipeline nodeapp-ci-cd
-oc delete task nodeapp-tests nodeapp-deploy nodeapp-verify
+oc delete pipeline.tekton.dev nodeapp-ci-cd
+oc delete task.tekton.dev nodeapp-git-clone nodeapp-tests nodeapp-build nodeapp-deploy nodeapp-verify
 
-# L'application et son image
+# L'application, la BuildConfig, ses builds et l'image
 oc delete deploy,svc,route -l app=nodeapp
+oc delete bc nodeapp            # supprime aussi les builds
 oc delete is nodeapp</code></pre></div>
 </section>
 

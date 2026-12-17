@@ -1,0 +1,51 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: nodeapp-build
+spec:
+  description: Construit l'image avec une BuildConfig binaire (builder OKD) à partir du workspace.
+  params:
+    - name: app-name
+      type: string
+    - name: commit
+      type: string
+      description: SHA du commit, utilisé comme tag supplémentaire
+  workspaces:
+    - name: source
+  results:
+    - name: IMAGE_DIGEST
+      description: Digest de l'image construite (sha256:…)
+    - name: IMAGE
+      description: Référence complète de l'image par digest
+  steps:
+    - name: build
+      image: image-registry.openshift-image-registry.svc:5000/openshift/cli:latest
+      env:
+        - name: HOME
+          value: /tmp
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        APP="$(params.app-name)"
+
+        # 1. Créer l'ImageStream et la BuildConfig binaire au premier passage
+        if ! oc get bc "$APP" >/dev/null 2>&1; then
+          echo "== Création de la BuildConfig binaire $APP (stratégie Docker)"
+          oc new-build --binary --strategy=docker --name="$APP" --to="$APP:latest"
+        fi
+
+        # 2. Envoyer le code du workspace au builder d'OKD et suivre le build
+        echo "== Lancement du build"
+        oc start-build "$APP" --from-dir="$(workspaces.source.path)" --follow --wait
+        BUILD="$APP-$(oc get bc "$APP" -o jsonpath='{.status.lastVersion}')"
+
+        # 3. Récupérer le digest de l'image produite
+        DIGEST=$(oc get build "$BUILD" -o jsonpath='{.status.output.to.imageDigest}')
+        REPO=$(oc get is "$APP" -o jsonpath='{.status.dockerImageRepository}')
+        echo "== Build $BUILD terminé : $REPO@$DIGEST"
+
+        # 4. Ajouter un tag avec le SHA du commit (traçabilité)
+        oc tag "$APP@$DIGEST" "$APP:$(params.commit)"
+
+        echo -n "$DIGEST" > $(results.IMAGE_DIGEST.path)
+        echo -n "$REPO@$DIGEST" > $(results.IMAGE.path)
