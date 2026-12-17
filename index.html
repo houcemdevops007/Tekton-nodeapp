@@ -236,6 +236,10 @@ spec:
         # Vider le dossier (fichiers cachés compris) au cas où il ne serait pas vide
         find "$DEST" -mindepth 1 -delete
 
+        # Le dossier du volume n'appartient pas à l'UID du pod (UID aléatoire OKD) :
+        # sans cette ligne, git refuse d'y travailler ("dubious ownership")
+        git config --global --add safe.directory "$DEST"
+
         echo "== Clone de $(params.url) (branche $(params.revision))"
         git clone --depth 1 --branch "$(params.revision)" "$(params.url)" "$DEST"
         cd "$DEST"
@@ -248,7 +252,7 @@ spec:
     <ul>
       <li>L'image <code>ubi9/nodejs-20</code> contient déjà <code>git</code> : pas besoin d'une image en plus.</li>
       <li><code>--depth 1</code> : on ne récupère que le dernier commit, c'est plus rapide.</li>
-      <li>Le pod tourne avec l'UID aléatoire du projet (<code>restricted-v2</code>) : il peut écrire dans le volume grâce au <code>fsGroup</code> injecté par la SCC.</li>
+      <li>Le pod tourne avec l'UID aléatoire du projet (<code>restricted-v2</code>) : il peut écrire dans le volume, mais le dossier du volume appartient à un autre utilisateur. Par sécurité, git refuse alors de travailler dans un dossier qui ne lui appartient pas (<code>detected dubious ownership</code>) : la ligne <code>git config --global --add safe.directory</code> l'autorise explicitement. <code>HOME=/tmp</code> permet à git d'écrire sa configuration.</li>
       <li>Le SHA du commit est publié en <b>résultat</b> : il servira à taguer l'image.</li>
     </ul>
   </details>
@@ -717,6 +721,7 @@ oc get events --sort-by=.lastTimestamp | tail -20</code></pre></div>
     <tr><th>Symptôme</th><th>Cause probable</th><th>Solution</th></tr>
     <tr><td><code>oc get tasks</code> ne montre rien</td><td>un autre composant du cluster déclare aussi une ressource <code>tasks</code></td><td>utiliser <code>oc get tasks.tekton.dev</code> ou <code>tkn task list</code></td></tr>
     <tr><td>Run bloqué en <code>Pending</code>, PVC en <code>Pending</code></td><td>pas de StorageClass par défaut</td><td><code>oc describe pvc</code> ; utiliser un PVC existant</td></tr>
+    <tr><td><code>cloner</code> : <code>detected dubious ownership in repository</code></td><td>le dossier du volume n'appartient pas à l'UID du pod</td><td>ligne <code>git config --global --add safe.directory "$DEST"</code> dans la tâche (déjà présente dans cette version)</td></tr>
     <tr><td><code>cloner</code> : <code>Remote branch main not found</code> / <code>could not read</code></td><td>mauvaise branche, URL fausse, dépôt privé</td><td>vérifier <code>git-revision</code> et <code>git-url</code> (dépôt public pour ce TP)</td></tr>
     <tr><td><code>tester</code> : <code>npm ERR! network</code></td><td>pas d'accès au registre npm depuis le cluster</td><td>proxy / miroir npm (<code>NPM_CONFIG_REGISTRY</code>)</td></tr>
     <tr><td><code>construire</code> : <code>Forbidden … buildconfigs</code> ou <code>instantiatebinary</code></td><td>le SA <code>pipeline</code> n'a pas le rôle <code>edit</code>, ou le run n'utilise pas ce SA</td><td><code>oc policy add-role-to-user edit -z pipeline</code> ; vérifier <code>serviceAccountName: pipeline</code></td></tr>
